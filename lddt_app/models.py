@@ -109,10 +109,12 @@ class Website(models.Model):
         choices=[
             ("GLOBAL", "Global"),
             ("EDLAN_ONLY", "EdLan-only"),
+            ("EDLAN_CUSTOMER", "EdLan + customer"),
         ],
         blank=True,
         null=True,
     )
+
     url_access_scope_manual = models.BooleanField(
         default=False
     )
