@@ -1,297 +1,1234 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Websites</title>
-    {% load static %}
-    <link rel="stylesheet" href="{% static 'table_style.css' %}" >
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.1.3/dist/css/bootstrap.min.css" integrity="sha384-MCw98/SFnGE8fJT3GXwEOngsV7Zt27NXFoaoApmYm81iuXoPkFOJwJ8ERdknLPMO" crossorigin="anonymous">
-    <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
-    <link rel="stylesheet" href="{% static '/websites/style.css' %}">
-    <link rel="stylesheet" href="/websites/device.css"/>
-    <link rel="stylesheet" href="{% static '/statements_css/statement_top_menu.css' %}">
-    <link rel="stylesheet" href="{% static '/websites/style.css' %}">
-    <style>html, body, h1, h2, h3, h4, h5 {font-family: "Open Sans", sans-serif}</style>
-    <script>
-         function animate(k){
-            k.style.MozTransform = "rotateY(360deg)";
-         }
-         window.addEventListener("load",function(){
-            //alert(document.documentElement.clientHeight);
-         });
-    </script>
-</head>
+{% extends "base.html" %}
+{% load static %}
 
-<body>
-<section id="main" class="main">
-    <header>
-        <figure onClick="animate(this)">
-            <div id="logo">
-                <table role="presentation">
-                    <tr>
-                        <td>
-                            <h1>WebSites - SSL Certificates</h1>
-                                <p style="font-size: 14px">
-                                    The table contains: {{ table_item_count_sites }} records.<br>
-                                    Next SSL Certificate expire in:
-                                    {% for website in websites %}
-                                        {% if forloop.first %}
-                                            {{ website.ssl_expiry_date|timeuntil }}
+{% block head %}
+<title>Websites</title>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+<style>
+.summary-filter-bar {
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 14px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.08);
+    transition: all 0.25s ease;
+    overflow: hidden;
+}
+
+.summary-filter-bar.summary-hidden {
+    max-height: 0;
+    opacity: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-bottom: 0;
+    border: 0;
+}
+
+.summary-box {
+    font-size: 0.86rem;
+    line-height: 1.4;
+    border-right: 1px solid #ddd;
+    padding-right: 16px;
+}
+
+.next-expiry-list {
+    margin: 4px 0 0 0;
+    padding-left: 14px;
+    font-size: 0.78rem;
+    line-height: 1.35;
+}
+
+.next-expiry-list li {
+    margin-bottom: 2px;
+}
+
+.search-results-box {
+    background: #690051;
+    color: white;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
+    min-height: 31px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.filter-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    margin-bottom: 2px;
+    color: #555;
+}
+
+.table-responsive-sticky {
+    overflow: auto;
+    max-height: calc(100vh - 235px);
+    transition: max-height 0.25s ease;
+}
+
+.table-expanded {
+    max-height: calc(100vh - 115px);
+}
+
+#sslTable {
+    table-layout: fixed;
+    width: 100%;
+}
+
+#sslTable th,
+#sslTable td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+}
+
+#sslTable th:nth-child(1),
+
+#sslTable td:nth-child(1) {
+
+    width: 8%;
+
+}
+
+#sslTable th:nth-child(2),
+
+#sslTable td:nth-child(2) {
+
+    width: 13%;
+
+}
+
+#sslTable th:nth-child(3),
+
+#sslTable td:nth-child(3) {
+
+    width: 23%;
+
+}
+
+#sslTable th:nth-child(4),
+
+#sslTable td:nth-child(4) {
+
+    width: 11%;
+
+}
+
+#sslTable th:nth-child(5),
+
+#sslTable td:nth-child(5) {
+
+    width: 12%;
+
+    text-align: center;
+
+}
+
+#sslTable th:nth-child(6),
+
+#sslTable td:nth-child(6) {
+
+    width: 13%;
+
+}
+
+#sslTable th:nth-child(7),
+
+#sslTable td:nth-child(7) {
+
+    width: 11%;
+
+    text-align: center;
+
+}
+
+#sslTable th:nth-child(8),
+
+#sslTable td:nth-child(8) {
+
+    width: 9%;
+
+}
+
+.table thead th {
+    background: #690051;
+    color: white;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    white-space: nowrap;
+    vertical-align: top;
+}
+
+.th-title {
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+.sort-controls {
+    display: flex;
+    gap: 3px;
+}
+
+.sort-controls-center {
+    justify-content: center;
+}
+
+.sort-btn {
+    border: 1px solid rgba(255,255,255,0.6);
+    background: rgba(255,255,255,0.12);
+    color: white;
+    border-radius: 5px;
+    padding: 1px 5px;
+    font-size: 0.65rem;
+    line-height: 1.2;
+}
+
+.sort-btn:hover,
+.sort-btn.active {
+    background: white;
+    color: #690051;
+}
+
+.table tbody tr:hover {
+    background: #f5e8f1;
+}
+
+.expiring-soon {
+    background: rgba(220, 53, 69, 0.12) !important;
+}
+
+.expandable {
+    display: none;
+    background: white;
+}
+
+.main-row {
+    cursor: pointer;
+}
+
+.ip-code {
+    color: #0d6efd;
+    font-size: 0.78rem;
+}
+
+.status-cell,
+.provider-cell,
+.scope-cell {
+    white-space: nowrap;
+}
+
+.status-box {
+    display: inline-block;
+    padding: 3px 7px;
+    border-radius: 7px;
+    min-width: 62px;
+    text-align: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.status-ok {
+    background: #198754;
+    color: #fff;
+}
+
+.status-warning {
+    background: #ffc107;
+    color: #000;
+}
+
+.status-bad {
+    background: #dc3545;
+    color: #fff;
+}
+
+.status-empty {
+    background: #6c757d;
+    color: #fff;
+}
+
+.expiry-cell {
+    font-size: 0.76rem;
+    white-space: nowrap;
+}
+
+.expiry-expired {
+    color: #dc3545;
+    font-weight: 700;
+}
+
+.small-text-cell {
+    font-size: 0.78rem;
+}
+
+.common-name-link {
+    color: #0d6efd;
+    font-weight: 600;
+    font-size: 0.85rem;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+}
+
+.common-name-link:hover {
+    text-decoration: underline;
+}
+
+.scope-cell {
+    text-align: center;
+    vertical-align: middle;
+}
+
+.scope-cell .badge {
+    font-size: 0.72rem;
+    display: inline-block;
+}
+
+.application-cell {
+    text-align: center;
+    vertical-align: middle;
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+}
+
+.action-buttons {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 1199px) {
+    .summary-box {
+        border-right: none;
+        border-bottom: 1px solid #ddd;
+        padding-right: 0;
+        padding-bottom: 12px;
+        margin-bottom: 6px;
+    }
+}
+</style>
+{% endblock %}
+
+{% block body %}
+
+<div class="container-fluid px-4">
+
+    <div class="summary-filter-bar" id="summaryFilterBar">
+
+        <div class="row g-3 align-items-start">
+
+            <div class="col-xl-4 col-lg-12">
+                <div class="summary-box">
+
+                    <b>Total services:</b> {{ table_item_count_sites }}<br>
+
+                    <b>Next SSL expiration:</b>
+
+                    {% if next_expiry %}
+
+                        <ul class="next-expiry-list">
+                            {% for website in websites %}
+                                {% if website.ssl_expiry_date_new|date:"Y-m-d" == next_expiry.ssl_expiry_date_new|date:"Y-m-d" %}
+                                    <li>
+                                        {{ website.common_name }}
+
+                                        {% if website.ssl_certificate_provider %}
+                                            ( {{ website.ssl_certificate_provider }} )
                                         {% endif %}
-                                    {% endfor %} <br>
-                                </p>
+
+                                        — {{ website.ssl_expiry_date_new|date:"Y-m-d" }}
+                                        — in {{ website.ssl_expiry_date_new|timeuntil }};
+                                    </li>
+                                {% endif %}
+                            {% endfor %}
+                        </ul>
+
+                    {% else %}
+
+                        <br>
+                        No upcoming SSL expirations
+
+                    {% endif %}
+
+                    <div class="mt-2 action-buttons">
+                        <a href="{% url 'create_subsite' %}" class="btn btn-success btn-sm">
+                            <i class="fa fa-plus"></i> Add New
+                        </a>
+
+                        <a href="{% url 'export_websites_excel' %}" class="btn btn-outline-success btn-sm">
+                            <i class="fa fa-file-excel"></i> Export Excel
+                        </a>
+
+                        <a href="{% url 'export_website_report' %}" class="btn btn-outline-success btn-sm" title="Download the detailed report for all websites">
+                            <i class="fa fa-file-excel"></i> Export Website Report
+                        </a>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="col-xl-8 col-lg-12">
+
+                <div class="row g-1">
+
+                    <div class="col-md-9">
+                        <input
+                            id="globalFilter"
+                            class="form-control form-control-sm"
+                            placeholder="Global search"
+                        >
+                    </div>
+
+                    <div class="col-md-3">
+                        <div class="search-results-box">
+                            Search results:
+                            <span id="visibleCount" class="ms-1">
+                                {{ table_item_count_sites }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <input
+                            id="cnFilter"
+                            class="form-control form-control-sm"
+                            placeholder="Common name"
+                        >
+                    </div>
+
+                    <div class="col-md-6">
+                        <input
+                            id="serverFilter"
+                            class="form-control form-control-sm"
+                            placeholder="Server"
+                        >
+                    </div>
+
+                    <div class="col-md-4">
+                        <select id="httpStatusFilter" class="form-select form-select-sm">
+                            <option value="">HTTP/S</option>
+                            <option value="OK">OK</option>
+                            <option value="BLOCKED">BLOCKED</option>
+                            <option value="REDIRECT">REDIRECT</option>
+                            <option value="OFFLINE">OFFLINE</option>
+                            <option value="SSL_ERROR">SSL ERROR</option>
+                            <option value="ERROR">ERROR</option>
+                            <option value="N/A">N/A</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <select id="accessFilter" class="form-select form-select-sm">
+                            <option value="">Access</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <select id="providerFilter" class="form-select form-select-sm">
+                            <option value="">SSL Provider</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-5">
+                        <label class="filter-label">Expiry Date From</label>
+
+                        <input
+                            type="date"
+                            id="dateFrom"
+                            class="form-control form-control-sm"
+                        >
+                    </div>
+
+                    <div class="col-md-5">
+                        <label class="filter-label">Expiry Date To</label>
+
+                        <input
+                            type="date"
+                            id="dateTo"
+                            class="form-control form-control-sm"
+                        >
+                    </div>
+
+                    <div class="col-md-2 d-flex align-items-end">
+                        <button
+                            type="button"
+                            id="clearFilters"
+                            class="btn btn-outline-secondary btn-sm w-100"
+                        >
+                            Clear
+                        </button>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <div class="table-responsive-sticky" id="tableContainer">
+
+        <table
+            class="table table-hover table-striped align-middle w-100"
+            id="sslTable"
+        >
+
+            <thead>
+                <tr>
+                    <th>
+                        <div class="th-title">Status</div>
+
+                        <div class="sort-controls">
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="0"
+                                data-sort="asc"
+                                data-type="text"
+                            >
+                                Asc
+                            </button>
+
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="0"
+                                data-sort="desc"
+                                data-type="text"
+                            >
+                                Desc
+                            </button>
+                        </div>
+                    </th>
+
+                    <th>
+                        <div class="th-title">Expiry</div>
+
+                        <div class="sort-controls">
+                            <button
+                                type="button"
+                                class="sort-btn active"
+                                data-index="1"
+                                data-sort="asc"
+                                data-type="date"
+                            >
+                                Asc
+                            </button>
+
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="1"
+                                data-sort="desc"
+                                data-type="date"
+                            >
+                                Desc
+                            </button>
+                        </div>
+                    </th>
+
+                    <th>
+                        <div class="th-title">Common Name</div>
+
+                        <div class="sort-controls">
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="2"
+                                data-sort="asc"
+                                data-type="text"
+                            >
+                                Asc
+                            </button>
+
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="2"
+                                data-sort="desc"
+                                data-type="text"
+                            >
+                                Desc
+                            </button>
+                        </div>
+                    </th>
+
+                    <th>
+                        <div class="th-title">IP Address</div>
+
+                        <div class="sort-controls">
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="3"
+                                data-sort="asc"
+                                data-type="text"
+                            >
+                                Asc
+                            </button>
+
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="3"
+                                data-sort="desc"
+                                data-type="text"
+                            >
+                                Desc
+                            </button>
+                        </div>
+                    </th>
+
+                    <th class="text-center">
+                        <div class="th-title">Access</div>
+
+                        <div class="sort-controls sort-controls-center">
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="4"
+                                data-sort="asc"
+                                data-type="text"
+                            >
+                                Asc
+                            </button>
+
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="4"
+                                data-sort="desc"
+                                data-type="text"
+                            >
+                                Desc
+                            </button>
+                        </div>
+                    </th>
+
+                    <th>
+                        <div class="th-title">Server</div>
+
+                        <div class="sort-controls">
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="5"
+                                data-sort="asc"
+                                data-type="text"
+                            >
+                                Asc
+                            </button>
+
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="5"
+                                data-sort="desc"
+                                data-type="text"
+                            >
+                                Desc
+                            </button>
+                        </div>
+                    </th>
+
+                    <th class="text-center">
+                        <div class="th-title">Application</div>
+
+                        <div class="sort-controls sort-controls-center">
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="6"
+                                data-sort="asc"
+                                data-type="text"
+                            >
+                                Asc
+                            </button>
+
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="6"
+                                data-sort="desc"
+                                data-type="text"
+                            >
+                                Desc
+                            </button>
+                        </div>
+                    </th>
+
+                    <th>
+                        <div class="th-title">SSL Provider</div>
+
+                        <div class="sort-controls">
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="7"
+                                data-sort="asc"
+                                data-type="text"
+                            >
+                                Asc
+                            </button>
+
+                            <button
+                                type="button"
+                                class="sort-btn"
+                                data-index="7"
+                                data-sort="desc"
+                                data-type="text"
+                            >
+                                Desc
+                            </button>
+                        </div>
+                    </th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+                {% for website in websites %}
+
+                    <tr
+                        class="main-row
+                            {% if website.ssl_expiry_date_new and website.ssl_expiry_date_new|date:'U' < now|date:'U'|add:'2592000' %}
+                                expiring-soon
+                            {% endif %}
+                        "
+                        data-href="{% url 'website_details' website.id %}"
+                        data-http-status="
+                            {% if website.http_check_status == 'OK' %}
+                                OK
+                            {% elif website.http_check_status == 'ERROR' and website.http_status_code == 401 %}
+                                OK
+                            {% elif website.http_check_status %}
+                                {{ website.http_check_status }}
+                            {% else %}
+                                N/A
+                            {% endif %}
+                        "
+                    >
+
+                        <td class="status-cell">
+
+                            {% if website.http_check_status == "OK" %}
+
+                                <div class="status-box status-ok">
+                                    OK
+                                </div>
+
+                            {% elif website.http_check_status == "ERROR" and website.http_status_code == 401 %}
+
+                                <div
+                                    class="status-box status-ok"
+                                    title="The website returned HTTP 401, which is treated as OK because authentication is required."
+                                >
+                                    OK
+                                </div>
+
+                            {% elif website.http_check_status == "BLOCKED" or website.http_check_status == "REDIRECT" %}
+
+                                <div class="status-box status-warning">
+                                    {{ website.http_check_status }}
+
+                                    {% if website.http_status_code %}
+                                        - {{ website.http_status_code }}
+                                    {% endif %}
+                                </div>
+
+                            {% elif website.http_check_status %}
+
+                                <div class="status-box status-bad">
+                                    {{ website.http_check_status }}
+
+                                    {% if website.http_status_code %}
+                                        - {{ website.http_status_code }}
+                                    {% endif %}
+                                </div>
+
+                            {% else %}
+
+                                <div class="status-box status-empty">
+                                    N/A
+                                </div>
+
+                            {% endif %}
+
+                        </td>
+
+                        <td class="expiry-cell">
+
+                            {% if website.ssl_expiry_date_new %}
+
+                                {% if website.ssl_expiry_date_new|date:'U' < now|date:'U' %}
+
+                                    <span class="expiry-expired">
+                                        {{ website.ssl_expiry_date_new|date:"Y-m-d" }}
+                                        (expired)
+                                    </span>
+
+                                {% else %}
+
+                                    {{ website.ssl_expiry_date_new|date:"Y-m-d" }}
+                                    ({{ website.ssl_expiry_date_new|timeuntil }})
+
+                                {% endif %}
+
+                            {% else %}
+
+                                <span class="text-muted">
+                                    N/A
+                                </span>
+
+                            {% endif %}
+
+                        </td>
+
+                        <td class="small-text-cell">
+
+                            {% if website.url %}
+
+                                <a
+                                    href="{{ website.url }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="common-name-link"
+                                    title="{{ website.url }}"
+                                >
+                                    {{ website.common_name }}
+                                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                </a>
+
+                            {% else %}
+
+                                {{ website.common_name }}
+
+                            {% endif %}
+
+                        </td>
+
+                        <td>
+
+                            {% if website.url_ip %}
+
+                                <code class="ip-code">
+                                    {{ website.url_ip }}
+                                </code>
+
+                            {% else %}
+
+                                <span class="text-muted small-text-cell">
+                                    N/A
+                                </span>
+
+                            {% endif %}
+
+                        </td>
+
+                        <td class="scope-cell">
+                            {% if website.url_access_scope == "GLOBAL" %}
+                            {% if website.url_access_scope_manual %}
+                            <span class="badge bg-warning text-dark">Global-manual</span>
+                            {% else %}
+                            <span class="badge bg-success">Global</span>
+                            {% endif %}
+                            {% elif website.url_access_scope == "EDLAN_ONLY" %}
+                            {% if website.url_access_scope_manual %}
+                            <span class="badge bg-warning text-dark">EdLan-only-manual</span>
+                            {% else %}
+                            <span class="badge bg-primary">EdLan-only</span>
+                            {% endif %}
+                            {% elif website.url_access_scope == "EDLAN_CUSTOMER" %}
+                            <span class="badge" style="background-color: #6f42c1; color: white;">
+                                EdLan + customer
+                            </span>
+                            {% else %}
+                            <span class="text-muted small-text-cell">N/A</span>
+                            {% endif %}
+                        </td>
+
+                        <td class="small-text-cell">
+                            {{ website.server }}
+                        </td>
+
+                        <td class="application-cell">
+                            {% if website.application %}
+                            {{ website.application }}
+                            {% else %}
+                            <span class="text-muted">N/A</span>
+                            {% endif %}
+                        </td>
+
+                        <td class="provider-cell small-text-cell">
+
+                            {% if website.ssl_certificate_provider %}
+
+                                {{ website.ssl_certificate_provider }}
+
+                            {% else %}
+
+                                <span class="text-muted">
+                                    N/A
+                                </span>
+
+                            {% endif %}
+
+                        </td>
+
+                    </tr>
+
+                    <tr class="expandable">
+                        <td colspan="8">
+                            <b>More details coming soon…</b>
                         </td>
                     </tr>
-                </table>
-            </div>
-        </figure>
 
-        <nav>
-            <ul style="float:right">
-                <li style="color:black; background-color: #6B6B6D">
-                    <a href="{% url 'home' %}" style="color:white"><i class="fa fa-fw fa-home"></i>Home</a>
-                </li>
-                <li style="background-color: #6B6B6D">
-                    <a href="{% url 'create_subsite' %}" style="color:white">+ ADD NEW</a>
-                </li>
-                <li style="background-color: #6B6B6D">
-                    <a href="{% url 'lddt_subsites_home' %}" style="color:white">SUBSITES</a>
-                </li>
-                <li style="background-color: #6B6B6D">
-                    <a href="{% url 'vms_home' %}" style="color:white">VM's</a>
-                </li>
-                <li style="background-color: #6B6B6D">
-                    <a href="{% url 'websites_full_table' %}" style="color:white">FULL TABLE</a>
-                </li>
-                <div class="clear"></div>
-            </ul>
-            <ul>
-                <li><a href="{% url 'websites_full_table' %}" style="color:black">Process 4 </a> </li>
-                <li><a href="{% url 'websites_process_2' %}" style="color:black">Process 2 </a> </li>
-                <li><a href="{% url 'websites_full_table' %}" style="color:black">Process 1 </a></li>
-                <div class="clear"></div>
-            </ul>
-        </nav>
-        <div class="clear"></div>
-    </header>
-</section>
-<br>
-<!---------------------------------------------------------------------------------------------------  Main Table Start
-background-color:#6B6B6D for table header;
--->
-<table class="table" id="myTable">
-        <tr class="header" style="position:sticky; z-index:1; top:0; background-color: #6B6B6D; color: white">
-    <!-- STATUS column ------------------------------------------------------------------------------------------->
-        <th scope="col" style="font-size: 18px; vertical-align: middle;">Status</th>
-    <!-- ACTIVITY column ----------------------------------------------------------------------------------------->
-        <th scope="col" style="font-size: 18px; vertical-align: middle;">Activity</th>
+                {% endfor %}
 
-    <!-- CERT.EXPIRY.DATE column ---------------------------------------------------------------------------------->
-        <th scope="col" style="font-size: 18px; text-align: center">Cert.Exp.Date <br>
-            <!-- Filter for SSL Expiry Date -->
-            <label for="myInput1" style="font-size: 12px">
-                Search for a date:
-            </label><br>
-            <input
-                    style="font-size: 15px; width: 60%"
-                    type="text"
-                    id="myInput1"
-                    onkeyup="filterCertExpDate()"
-                    title="Type date eg.2022-10-24">
+            </tbody>
 
+        </table>
 
-            <!-- Filter for SSL Expiry Date column end-->
-        </th>
+    </div>
 
-    <!-- COMMON NAME column ---------------------------------------------------------------------------------------->
-        <th scope="col" style="font-size: 18px">Common Name <br>
-            <!-- Filter for Common Name -->
-            <label for="myInput2" style="font-size: 12px">
-                Search for Common Name:
-            </label>
-            <br>
-            <input
-                    style="font-size: 15px; width: 60%"
-                    type="text"
-                    id="myInput2"
-                    onkeyup="filterCommonName()"
-                    title="Type in a name">
-            <!-- Filter for Common Name column end-->
-        </th>
-    <!-- SERVER column------------------------------------------------------------------------------------------------>
-        <th scope="col" style="font-size: 18px">Server<br>
-            <!-- Filter for Server column -->
-            <label for="myInput3" style="font-size: 12px">
-                Type Server Name:
-            </label>
-            <br>
-            <input
-                    style="font-size: 15px; width: 60%"
-                    type="text"
-                    id="myInput3"
-                    onkeyup="filterServer()"
-                    title="Type in a name">
-            <!-- Filter for Server column end-->
-        </th>
-    <!-- LB column -------------------------------------------------------------------------------------------------->
-        <th scope="col" style="font-size: 15px; text-align: center;vertical-align: middle">LB</th>
-    <!-- CERT-MANAGER column column ---------------------------------------------------------------------------------->
-        <th scope="col" style="font-size: 15px; text-align: center;vertical-align: middle">Cert-Manager</th>
-    <!-- SSL CERT PROCESS column -------------------------------------------------------------------------------------->
-        <th scope="col" style="font-size: 15px; text-align: center;vertical-align: middle">SSL.Cert.Process</th>
-        <th scope="col" style="font-size: 15px; text-align: center;vertical-align: middle">Cert Expire this month?</th>
-    </tr>
-
-    {% for website in websites %}
-    <tbody>
-        <tr data-href = "{% url 'website_details' website.id %}" style="font-size: 15px; vertical-align: middle; padding-top:20px">
-            {% if website.tech_status_light == "OK" %}
-            <td style="text-align: left; vertical-align: middle"> 🟢 </td>
-            {% elif website.tech_status_light == "WORKING ON" %}
-            <td style="text-align: left; vertical-align: middle"> 🟡 </td>
-            {% elif website.tech_status_light == "ISSUE" %}
-            <td style="text-align: left; vertical-align: middle"> 🔴 </td>
-            {% elif website.tech_status_light == "CERT SENT" %}
-            <td style="text-align: left; vertical-align: middle"> CERT SENT </td>
-            {% else %}
-            <td style="text-align: left; vertical-align: middle"></td>
-            {% endif %}
-            <th style="vertical-align: middle;">{{ website.activity }}</th>
-
-            <th style="vertical-align: middle; text-align: center">{{ website.ssl_expiry_date|date:"Y-m-d" }} <br>
-                <p style="font-size: 12px">expire in: {{ website.ssl_expiry_date|timeuntil }}</p>
-            </th>
-
-            <th style="vertical-align: middle">{{ website.common_name }}</th>
-
-            <th style="vertical-align: middle">{{ website.server }}</th>
-
-            <!-- LB column conditions -->
-            {% if website.load_balancer == "Yes" %}
-            <td style="vertical-align: middle; text-align: center;">&#9989;</td>
-            {% elif website.load_balancer == "YES" %}
-            <td style="vertical-align: middle; text-align: center;">&#9989;</td>
-            {% elif website.load_balancer == "NO" %}
-            <td style="vertical-align: middle; text-align: center;">&#10060;</td>
-            {% elif website.load_balancer == "No" %}
-            <td style="vertical-align: middle; text-align: center;">&#10060;</td>
-            {% else %}
-            <td style="text-align: left; vertical-align: middle; text-align: center;">&quest;</td>
-            {% endif %}
-
-            {% if website.cert_manager_light == "Yes" %}
-            <td style="vertical-align: middle; text-align: center;">&#9989;</td>
-            {% elif website.cert_manager_light == "No" %}
-            <td style="vertical-align: middle; text-align: center;">&#10060;</td>
-            {% else %}
-            <td style="text-align: left; vertical-align: middle; text-align: center;">&quest;</td>
-            {% endif %}
-
-            <th style="vertical-align: middle; border-top: 1px solid black;text-align: center;">{{ website.ssl_cert_process }}</th>
-            <th style="vertical-align: middle; border-top: 1px solid black;text-align: center;">{{ website.ssl_exp_date_year_month }}</th>
-        </tr>
-    </tbody>
-    {% endfor %}
-</table>
-
+</div>
 
 <script>
-    document.addEventListener("DOMContentLoaded", () => {
-        const rows = document.querySelectorAll("tr[data-href]");
+const summaryFilterBar = document.getElementById("summaryFilterBar");
+const tableContainer = document.getElementById("tableContainer");
 
-        rows.forEach(row => {
-            row.addEventListener("click", () => {
-                window.location.href = row.dataset.href;
-            });
-        });
+function hideSummaryFilterBar() {
+    summaryFilterBar.classList.add("summary-hidden");
+    tableContainer.classList.add("table-expanded");
+}
+
+function showSummaryFilterBar() {
+    summaryFilterBar.classList.remove("summary-hidden");
+    tableContainer.classList.remove("table-expanded");
+}
+
+tableContainer.addEventListener("scroll", () => {
+    if (tableContainer.scrollTop > 20) {
+        hideSummaryFilterBar();
+    } else {
+        showSummaryFilterBar();
+    }
+});
+
+window.addEventListener("scroll", () => {
+    if (window.scrollY > 20) {
+        hideSummaryFilterBar();
+    } else if (tableContainer.scrollTop <= 20) {
+        showSummaryFilterBar();
+    }
+});
+
+document.querySelectorAll(".common-name-link").forEach(link => {
+    link.addEventListener("click", event => {
+        event.stopPropagation();
     });
+});
+
+document.querySelectorAll(".main-row").forEach(row => {
+    row.addEventListener("click", () => {
+        window.location.href = row.dataset.href;
+    });
+
+    row.addEventListener("dblclick", event => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const exp = row.nextElementSibling;
+
+        exp.style.display =
+            exp.style.display === "table-row"
+                ? "none"
+                : "table-row";
+    });
+});
+
+function updateVisibleCount() {
+    const visibleRows = Array.from(
+        document.querySelectorAll(".main-row")
+    ).filter(row => row.style.display !== "none").length;
+
+    document.getElementById("visibleCount").innerText = visibleRows;
+}
+
+function applyFilters() {
+    const global = document
+        .getElementById("globalFilter")
+        .value
+        .toLowerCase();
+
+    const httpStatus = document
+        .getElementById("httpStatusFilter")
+        .value;
+
+    const server = document
+        .getElementById("serverFilter")
+        .value
+        .toLowerCase();
+
+    const cn = document
+        .getElementById("cnFilter")
+        .value
+        .toLowerCase();
+
+    const access = document
+        .getElementById("accessFilter")
+        .value
+        .toLowerCase();
+
+    const provider = document
+        .getElementById("providerFilter")
+        .value
+        .toLowerCase();
+
+    const from = document
+        .getElementById("dateFrom")
+        .value;
+
+    const to = document
+        .getElementById("dateTo")
+        .value;
+
+    document.querySelectorAll(".main-row").forEach(row => {
+        let show = true;
+
+        const cells = row.children;
+        const rowText = row.innerText.toLowerCase();
+
+        const rowHttpStatus = (
+            row.dataset.httpStatus || "N/A"
+        ).trim();
+
+        if (global && !rowText.includes(global)) {
+            show = false;
+        }
+
+        if (httpStatus && rowHttpStatus !== httpStatus) {
+            show = false;
+        }
+
+        if (
+            server &&
+            !cells[5].innerText.toLowerCase().includes(server)
+        ) {
+            show = false;
+        }
+
+        if (
+            cn &&
+            !cells[2].innerText.toLowerCase().includes(cn)
+        ) {
+            show = false;
+        }
+
+        if (
+            access &&
+            cells[4].innerText.trim().toLowerCase() !== access
+        ) {
+            show = false;
+        }
+
+        if (
+            provider &&
+            cells[7].innerText.trim().toLowerCase() !== provider
+        ) {
+            show = false;
+        }
+
+        const dateText = cells[1]
+            .innerText
+            .split(" ")[0]
+            .trim();
+
+        if (dateText !== "N/A") {
+            if (from && dateText < from) {
+                show = false;
+            }
+
+            if (to && dateText > to) {
+                show = false;
+            }
+        }
+
+        row.style.display = show ? "" : "none";
+
+        if (!show && row.nextElementSibling) {
+            row.nextElementSibling.style.display = "none";
+        }
+    });
+
+    updateVisibleCount();
+}
+
+document.querySelectorAll("input, select").forEach(element => {
+    element.addEventListener("input", applyFilters);
+    element.addEventListener("change", applyFilters);
+});
+
+document.getElementById("clearFilters").addEventListener("click", () => {
+    document.querySelectorAll("input, select").forEach(element => {
+        element.value = "";
+    });
+
+    applyFilters();
+});
+
+function parseDate(text) {
+    const cleanText = text.trim();
+
+    if (!cleanText || cleanText === "N/A") {
+        return new Date(8640000000000000);
+    }
+
+    const dateOnly = cleanText.split(" ")[0];
+    const parts = dateOnly.split("-");
+
+    if (parts.length !== 3) {
+        return new Date(8640000000000000);
+    }
+
+    return new Date(
+        parts[0],
+        parts[1] - 1,
+        parts[2]
+    );
+}
+
+function populateSelectFilter(selectId, columnIndex) {
+    const select = document.getElementById(selectId);
+    const values = new Set();
+
+    document.querySelectorAll(".main-row").forEach(row => {
+        const value = row.children[columnIndex].innerText.trim();
+
+        if (value && value !== "N/A") {
+            values.add(value);
+        }
+    });
+
+    Array.from(values)
+        .sort()
+        .forEach(value => {
+            const option = document.createElement("option");
+
+            option.value = value;
+            option.textContent = value;
+
+            select.appendChild(option);
+        });
+}
+
+function sortTableByColumn(index, ascending, type = "text") {
+    const table = document.querySelector("#sslTable tbody");
+
+    const rows = Array.from(
+        table.querySelectorAll(".main-row")
+    );
+
+    rows.sort((a, b) => {
+        let A;
+        let B;
+
+        /*
+         * Status sorting uses the normalised status stored in
+         * data-http-status. This means ERROR-401 sorts as OK.
+         */
+        if (index === 0) {
+            A = (a.dataset.httpStatus || "N/A").trim();
+            B = (b.dataset.httpStatus || "N/A").trim();
+        } else {
+            A = a.children[index].innerText.trim();
+            B = b.children[index].innerText.trim();
+        }
+
+        if (type === "date") {
+            A = parseDate(A);
+            B = parseDate(B);
+
+            if (A < B) {
+                return ascending ? -1 : 1;
+            }
+
+            if (A > B) {
+                return ascending ? 1 : -1;
+            }
+
+            return 0;
+        }
+
+        return ascending
+            ? A.localeCompare(B)
+            : B.localeCompare(A);
+    });
+
+    rows.forEach(row => {
+        const exp = row.nextElementSibling;
+
+        table.append(row);
+        table.append(exp);
+    });
+
+    updateVisibleCount();
+}
+
+function setActiveSortButton(button) {
+    document.querySelectorAll(".sort-btn").forEach(btn => {
+        btn.classList.remove("active");
+    });
+
+    button.classList.add("active");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    populateSelectFilter("accessFilter", 4);
+    populateSelectFilter("providerFilter", 7);
+
+    sortTableByColumn(1, true, "date");
+
+    updateVisibleCount();
+});
+
+document.querySelectorAll(".sort-btn").forEach(button => {
+    button.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const index = parseInt(
+            button.dataset.index,
+            10
+        );
+
+        const ascending =
+            button.dataset.sort === "asc";
+
+        const type =
+            button.dataset.type;
+
+        sortTableByColumn(
+            index,
+            ascending,
+            type
+        );
+
+        setActiveSortButton(button);
+    });
+});
 </script>
-<script>
-    const filterCertExpDate = () => {
-     const columns = [
-        { name: 'Status', index: 0, isFilter: false },
-        { name: 'Activity', index: 1, isFilter: false },
-        { name: 'Cert.Exp.Date', index: 2, isFilter: true },
-        { name: 'Common name', index: 3, isFilter: false },
-        { name: 'Server', index: 4, isFilter: false },
-        { name: 'LB', index: 5, isFilter: false },
-        { name: 'Cert', index: 6, isFilter: false },
-        { name: 'Certssl process', index: 7, isFilter: false },
-        { name: 'Expire?', index: 8, isFilter: false }
-      ]
-      const filterColumns = columns.filter(c => c.isFilter).map(c => c.index)
-      const trs = document.querySelectorAll(`#myTable tr:not(.header)`)
-      const filter = document.querySelector('#myInput1').value
-      const regex = new RegExp(escape(filter), 'i')
-      const isFoundInTds = td => regex.test(td.innerHTML)
-      const isFound = childrenArr => childrenArr.some(isFoundInTds)
-      const setTrStyleDisplay = ({ style, children }) => {
-        style.display = isFound([
-          ...filterColumns.map(c => children[c]) // <-- filter Columns
-        ]) ? '' : 'none'
-      }
 
-      trs.forEach(setTrStyleDisplay)
-    }
-
-    const filterCommonName = () => {
-     const columns = [
-        { name: 'Status', index: 0, isFilter: false },
-        { name: 'Activity', index: 1, isFilter: false },
-        { name: 'Cert.Exp.Date', index: 2, isFilter: false },
-        { name: 'Common name', index: 3, isFilter: true },
-        { name: 'Server', index: 4, isFilter: false },
-        { name: 'LB', index: 5, isFilter: false },
-        { name: 'Cert', index: 6, isFilter: false },
-        { name: 'Certssl process', index: 7, isFilter: false },
-        { name: 'Expire?', index: 8, isFilter: false }
-      ]
-      const filterColumns = columns.filter(c => c.isFilter).map(c => c.index)
-      const trs = document.querySelectorAll(`#myTable tr:not(.header)`)
-      const filter = document.querySelector('#myInput2').value
-      const regex = new RegExp(escape(filter), 'i')
-      const isFoundInTds = td => regex.test(td.innerHTML)
-      const isFound = childrenArr => childrenArr.some(isFoundInTds)
-      const setTrStyleDisplay = ({ style, children }) => {
-        style.display = isFound([
-          ...filterColumns.map(c => children[c]) // <-- filter Columns
-        ]) ? '' : 'none'
-      }
-
-      trs.forEach(setTrStyleDisplay)
-    }
-
-    const filterServer = () => {
-     const columns = [
-        { name: 'Status', index: 0, isFilter: false },
-        { name: 'Activity', index: 1, isFilter: false },
-        { name: 'Cert.Exp.Date', index: 2, isFilter: false },
-        { name: 'Common name', index: 3, isFilter: false },
-        { name: 'Server', index: 4, isFilter: true },
-        { name: 'LB', index: 5, isFilter: false },
-        { name: 'Cert', index: 6, isFilter: false },
-        { name: 'Certssl process', index: 7, isFilter: false },
-        { name: 'Expire?', index: 8, isFilter: false }
-      ]
-      const filterColumns = columns.filter(c => c.isFilter).map(c => c.index)
-      const trs = document.querySelectorAll(`#myTable tr:not(.header)`)
-      const filter = document.querySelector('#myInput3').value
-      const regex = new RegExp(escape(filter), 'i')
-      const isFoundInTds = td => regex.test(td.innerHTML)
-      const isFound = childrenArr => childrenArr.some(isFoundInTds)
-      const setTrStyleDisplay = ({ style, children }) => {
-        style.display = isFound([
-          ...filterColumns.map(c => children[c]) // <-- filter Columns
-        ]) ? '' : 'none'
-      }
-
-      trs.forEach(setTrStyleDisplay)
-    }
-</script>
-
-
-
-</body>
-
-</html>
+{% endblock %}

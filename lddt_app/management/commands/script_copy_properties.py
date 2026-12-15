@@ -1,25 +1,79 @@
 from django.core.management.base import BaseCommand
+from django.utils import timezone
+
 from lddt_app.models import Vm
 
-class Command(BaseCommand):
-    help = 'Copies the value from the property field to the standard field'
-    def handle(self, *args, **kwargs):
-        # Fetch all objects of MyModel
-        for obj in Vm.objects.all():
-            # Copy the value from the property field to the standard field
-            print('Updating ' + str(obj.hostname) + ' id number=' + str(obj.id) + ' ..... of 1055')
-            obj.db = obj.ssh_db
-            obj.nginx = obj.ssh_nginx
-            obj.puppet_controlled = obj.ssh_puppet_controlled
-            obj.httpd = obj.ssh_httpd
-            obj.vmfs_root_used = obj.ssh_vmfs_root_used
-            obj.vmfs_apps_used = obj.ssh_vmfs_apps_used
-            obj.vmfs_data_used = obj.ssh_vmfs_data_used
-            obj.ip_address = obj.ssh_ip_address
-            obj.save()
-            name = obj.ssh_db
-            print( 'Updated ' + str(obj.hostname))
-            print ('***********************************')
-            print ('                                    ')
 
-        self.stdout.write(self.style.SUCCESS('Successfully copied property values to standard fields.'))
+class Command(BaseCommand):
+    help = "Copy SSH-fetched VM values into the main VM fields and stamp cron run time"
+
+    def handle(self, *args, **kwargs):
+        total = Vm.objects.count()
+        updated = 0
+        skipped = 0
+        failed = 0
+        now = timezone.now()
+
+        update_fields = [
+            "db",
+            "nginx",
+            "puppet_controlled",
+            "httpd",
+            "vmfs_root_used",
+            "vmfs_apps_used",
+            "vmfs_data_used",
+            "ip_address",
+            "processors",
+            "memory",
+            "last_patch_days_ago",
+            "system_check",
+            "last_health_check",
+            "last_cron_run",
+        ]
+
+        for current, obj in enumerate(Vm.objects.all(), start=1):
+            self.stdout.write(f"Checking {obj.hostname} ({current} of {total})")
+
+            if not obj.fetch_details:
+                skipped += 1
+                self.stdout.write(
+                    f"Skipped {obj.hostname} because fetch_details is disabled"
+                )
+                self.stdout.write("***********************************")
+                continue
+
+            self.stdout.write(f"Updating {obj.hostname} ({current} of {total})")
+
+            try:
+                details = obj.fetch_all_ssh_details()
+
+                for field_name, value in details.items():
+                    setattr(obj, field_name, value)
+
+                obj.last_health_check = now
+                obj.last_cron_run = now
+
+                obj.save(update_fields=update_fields)
+
+                updated += 1
+                self.stdout.write(self.style.SUCCESS(f"Updated {obj.hostname}"))
+
+            except Exception as e:
+                failed += 1
+                skipped += 1
+
+                self.stdout.write(
+                    self.style.ERROR(
+                        f"Skipped {obj.hostname}: SSH detail fetch failed: {e}"
+                    )
+                )
+                self.stdout.write("Existing values were left unchanged")
+
+            self.stdout.write("***********************************")
+
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Finished. Total: {total}, Updated: {updated}, "
+                f"Skipped: {skipped}, Failed: {failed}"
+            )
+        )

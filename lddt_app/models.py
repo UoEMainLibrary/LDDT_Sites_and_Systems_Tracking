@@ -6,6 +6,7 @@ import paramiko
 import subprocess
 from django.conf import settings
 from django.http import JsonResponse
+from django.utils.timezone import now
 
 
 
@@ -59,7 +60,9 @@ class ga4_required(models.Model):
 
 class Website(models.Model):
     ssl_expiry_date = models.DateField(blank=True, default=None, null=True)
+    ssl_expiry_date_new = models.DateField(blank=True, default=None, null=True)
     url = models.CharField('URL', blank=True, null=True, max_length=100)
+    url_ip = models.GenericIPAddressField(blank=True, null=True)
     function = models.CharField('Function', blank=True, null=True, max_length=150)
     common_name = models.CharField('Common Name', blank=True, null=True, max_length=150)
     server = models.CharField('Server', blank=True, null=True, max_length=150)
@@ -94,10 +97,95 @@ class Website(models.Model):
     ga4_y_n = models.ForeignKey(ga4_y_n, on_delete=models.CASCADE, null=True, blank=True)
     ga4_notes = models.TextField('GA4 Notes', blank=True, null=True)
     ga4_path = models.TextField('GA4 path', blank=True, null=True)
+    ssl_certificate_provider = models.CharField(
+        "SSL Certificate Provider",
+        blank=True,
+        null=True,
+        max_length=255
+    )
+    url_access_scope = models.CharField(
+        "URL Access Scope",
+        max_length=20,
+        choices=[
+            ("GLOBAL", "Global"),
+            ("EDLAN_ONLY", "EdLan-only"),
+            ("EDLAN_CUSTOMER", "EdLan + customer"),
+        ],
+        blank=True,
+        null=True,
+    )
+
+    url_access_scope_manual = models.BooleanField(
+        default=False
+    )
+    HTTP_STATUS_CHOICES = [
+        ("OK", "OK"),
+        ("BLOCKED", "BLOCKED"),
+        ("REDIRECT", "REDIRECT"),
+        ("OFFLINE", "OFFLINE"),
+        ("SSL_ERROR", "SSL ERROR"),
+        ("ERROR", "ERROR"),
+    ]
+
+    http_check_status = models.CharField(
+        "HTTP Check Status",
+        max_length=20,
+        choices=HTTP_STATUS_CHOICES,
+        blank=True,
+        null=True,
+    )
+
+    http_status_code = models.IntegerField(
+        "HTTP Status Code",
+        blank=True,
+        null=True,
+    )
+
+    response_time_ms = models.IntegerField(
+        "Response Time ms",
+        blank=True,
+        null=True,
+    )
+
+    last_checked = models.DateTimeField(
+        "Last Checked",
+        blank=True,
+        null=True,
+    )
+
+    last_error = models.TextField(
+        "Last Error",
+        blank=True,
+        null=True,
+    )
 
     def __str__(self):
         return self.url
 
+    @property
+    def ssl_expiration(self):
+        type_str = getattr(self.type, 'name', None)  # adjust 'name' as needed
+        if not type_str or type_str.strip().upper() != "SITE":
+            return None
+
+        cmd = (
+            f'echo | openssl s_client -connect {self.common_name}:443 '
+            f'-servername {self.common_name} 2>/dev/null | '
+            'openssl x509 -noout -enddate'
+        )
+
+        try:
+            result = subprocess.check_output(cmd, shell=True).decode().strip()
+            # result = "notAfter=Jan 20 12:00:00 2026 GMT"
+
+            if result.startswith("notAfter="):
+                result = result.replace("notAfter=", "")
+
+            # Convert to Python date
+            dt = datetime.strptime(result, "%b %d %H:%M:%S %Y %Z").date()
+            return dt
+        except Exception:
+            return None
 
     def get_calc_ping_field(self):
         hostname = self.url
@@ -162,7 +250,7 @@ class Website(models.Model):
         vm_ip_address_str = str(self.vm_ip_address)
         if "129." in vm_ip_address_str:
             resoult = "PUBLIC"
-        elif "192." in vm_ip_address_str:
+        elif "192." or "10." in vm_ip_address_str:
             resoult = "PRIVATE"
         else:
             pass
@@ -212,379 +300,695 @@ class Vm(models.Model):
     vmfs_root_used = models.CharField('VMFS-root used', blank=True, null=True, max_length=150)
     vmfs_apps_used = models.CharField('VMFS-apps used', blank=True, null=True, max_length=150)
     vmfs_data_used = models.CharField('VMFS-data used', blank=True, null=True, max_length=150)
+    processors = models.CharField('Processors', blank=True, null=True, max_length=150)
+    memory = models.CharField('Memory', blank=True, null=True, max_length=150)
+    last_patch_days_ago = models.CharField('Last Patch in days ago', blank=True, null=True, max_length=150)
+    system_check = models.CharField('System Check', blank=True, null=True, max_length=150)
+    last_health_check = models.DateTimeField(null=True, blank=True)
+    fetch_details = models.BooleanField(default=True)
+    last_cron_run = models.DateTimeField(blank=True, null=True)
 
+    def fetch_all_ssh_details(self):
+        if not self.fetch_details:
+            return {
+                "db": "SKIPPED",
+                "nginx": "SKIPPED",
+                "puppet_controlled": "SKIPPED",
+                "httpd": "SKIPPED",
+                "vmfs_root_used": "SKIPPED",
+                "vmfs_apps_used": "SKIPPED",
+                "vmfs_data_used": "SKIPPED",
+                "ip_address": "SKIPPED",
+                "processors": "SKIPPED",
+                "memory": "SKIPPED",
+                "last_patch_days_ago": "SKIPPED",
+                "system_check": "SKIPPED",
+            }
+
+        import re
+        import socket
+        import paramiko
+        from django.conf import settings
+
+        def run_command(ssh_client, command, timeout=15):
+            stdin, stdout, stderr = ssh_client.exec_command(command, timeout=timeout)
+            output = stdout.read().decode().strip()
+            error = stderr.read().decode().strip()
+            return (output or error).strip()
+
+        def extract_version(text):
+            match = re.search(r"(\d+\.\d+(?:\.\d+)?)", text or "")
+            return match.group(1) if match else None
+
+        def parse_vmfs_free(output, device_name):
+            if output:
+                for line in output.splitlines():
+                    if line.startswith("Filesystem"):
+                        continue
+
+                    if device_name in line:
+                        parts = line.split()
+                        if len(parts) >= 5:
+                            used_str = parts[4].replace("%", "")
+                            if used_str.isdigit():
+                                used = int(used_str)
+                                return f"{100 - used}%"
+            return ""
+
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        try:
+            private_key = paramiko.RSAKey.from_private_key_file(
+                "/home/lib/lacddt/.ssh/id_rsa",
+                password=settings.SSH_PASSPHRASE
+            )
+
+            ssh.connect(
+                self.hostname,
+                port=22,
+                username=settings.SSH_USER_NAME,
+                pkey=private_key,
+                timeout=10,
+                banner_timeout=10,
+                auth_timeout=10,
+            )
+
+            details = {}
+
+            # DB
+            postgres_process = run_command(ssh, "ps -ef | grep '[p]ostgres'")
+            postgres_service = run_command(
+                ssh,
+                "systemctl is-active postgresql 2>/dev/null"
+            )
+
+            if postgres_process or postgres_service == "active":
+                version_output = run_command(ssh, "psql --version 2>/dev/null")
+                version = extract_version(version_output)
+                details["db"] = f"PostgreSQL {version}" if version else "PostgreSQL"
+            else:
+                mysql_process = run_command(
+                    ssh,
+                    "ps -ef | grep '[m]ysqld\\|[m]ariadbd'"
+                )
+                mysql_service = run_command(
+                    ssh,
+                    "systemctl is-active mysqld 2>/dev/null || systemctl is-active mariadb 2>/dev/null"
+                )
+
+                if mysql_process or mysql_service == "active":
+                    version_output = run_command(
+                        ssh,
+                        "mysql --version 2>/dev/null || mariadbd --version 2>/dev/null"
+                    )
+                    version = extract_version(version_output)
+
+                    if "mariadb" in version_output.lower():
+                        details["db"] = f"MariaDB {version}" if version else "MariaDB"
+                    else:
+                        details["db"] = f"MySQL {version}" if version else "MySQL"
+                else:
+                    details["db"] = "No-DB"
+
+            # OS / nginx field - same behaviour as your live ssh_nginx
+            os_output = run_command(
+                ssh,
+                "cat /etc/rocky-release 2>/dev/null || cat /etc/redhat-release 2>/dev/null"
+            )
+
+            if os_output:
+                os_release = os_output.splitlines()[0]
+
+                if "(" in os_release:
+                    os_release = os_release.split("(")[0].strip()
+
+                parts = os_release.split()
+                if "release" in parts:
+                    parts.remove("release")
+
+                details["nginx"] = " ".join(parts)
+            else:
+                details["nginx"] = "-----"
+
+            # Puppet
+            puppet_output = run_command(
+                ssh,
+                "rpm -q --qf '%{VERSION}-%{RELEASE}\\n' puppet-agent 2>/dev/null"
+            )
+
+            if puppet_output and "not installed" not in puppet_output.lower():
+                details["puppet_controlled"] = f"Puppet {puppet_output.split('-')[0]}"
+            else:
+                details["puppet_controlled"] = "-----"
+
+            # HTTPD
+            httpd_output = run_command(ssh, "httpd -v 2>/dev/null")
+
+            if httpd_output:
+                apache_version = None
+                build_date = None
+
+                for line in httpd_output.splitlines():
+                    if "Server version:" in line:
+                        apache_version = line.split("Server version:")[1].strip().split()[0]
+
+                    if "Server built:" in line:
+                        parts = line.split("Server built:")[1].strip().split()
+                        if len(parts) >= 3:
+                            month = parts[0]
+                            year = parts[2]
+                            build_date = f"{year}/{month}"
+
+                if apache_version and build_date:
+                    details["httpd"] = f"{apache_version}\nbuilt: {build_date}"
+                elif apache_version:
+                    details["httpd"] = apache_version
+                else:
+                    details["httpd"] = "-----"
+            else:
+                details["httpd"] = "-----"
+
+            # VMFS
+            root_output = run_command(ssh, "df -h /dev/mapper/VMFS-root 2>/dev/null")
+            apps_output = run_command(ssh, "df -h /dev/mapper/VMFS-apps 2>/dev/null")
+            data_output = run_command(ssh, "df -h /dev/mapper/VMFS-data 2>/dev/null")
+
+            details["vmfs_root_used"] = parse_vmfs_free(root_output, "/dev/mapper/VMFS-root")
+            details["vmfs_apps_used"] = parse_vmfs_free(apps_output, "/dev/mapper/VMFS-apps")
+            details["vmfs_data_used"] = parse_vmfs_free(data_output, "/dev/mapper/VMFS-data")
+
+            # IP address - closer to your old nslookup behaviour
+            try:
+                details["ip_address"] = socket.gethostbyname(self.hostname)
+            except Exception:
+                ip_output = run_command(
+                    ssh,
+                    "hostname -I 2>/dev/null | awk '{print $1}'"
+                )
+                details["ip_address"] = ip_output or "-----"
+
+            # Processors
+            processors_output = run_command(
+                ssh,
+                "grep -c ^processor /proc/cpuinfo 2>/dev/null"
+            )
+            details["processors"] = int(processors_output) if processors_output.isdigit() else "-----"
+
+            # Memory
+            mem_output = run_command(
+                ssh,
+                "cat /proc/meminfo | grep MemTotal"
+            )
+
+            if mem_output:
+                parts = mem_output.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    mem_kb = int(parts[1])
+                    mem_gb = mem_kb / (1024 ** 2)
+                    details["memory"] = round(mem_gb, 2)
+                else:
+                    details["memory"] = "Unknown"
+            else:
+                details["memory"] = "-----"
+
+            # Last patch days ago / uptime days
+            patch_cmd = 'boot=$(uptime -s); echo $(( ( $(date +%s) - $(date -d "$boot" +%s) ) / 86400 ))'
+            patch_output = run_command(ssh, patch_cmd)
+            details["last_patch_days_ago"] = int(patch_output) if patch_output.isdigit() else "-----"
+
+            # Health check
+            health_cmd = (
+                'bash -c \''
+                'errors=$(journalctl -p err -n 20); '
+                'echo "$errors"; '
+                'if [ -z "$errors" ]; then echo "HEALTHY"; else echo "ERRORS"; fi'
+                '\''
+            )
+
+            health_output = run_command(ssh, health_cmd)
+
+            if health_output:
+                lines = health_output.splitlines()
+                status = lines[-1]
+                logs = "\n".join(lines[:-1])
+
+                if status == "HEALTHY":
+                    details["system_check"] = "HEALTHY"
+                else:
+                    details["system_check"] = f"ERRORS\n{logs}"
+            else:
+                details["system_check"] = "-----"
+
+            return details
+
+        finally:
+            ssh.close()
+    #new
+    @property
+    def should_fetch_details(self):
+        return self.fetch_details is True
     @property
     def print_hostname(self):
         return self.hostname
 
     @property
     def ssh_db(self):
-        ssh_user_name = settings.SSH_USER_NAME
-        ssh_passphrase = settings.SSH_PASSPHRASE
+        if not self.fetch_details:
+            return "SKIPPED"
 
-        hostname = self.hostname
-        port = 22  # Default SSH port
-        username = ssh_user_name
-        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"  # e.g., "/home/user/.ssh/id_rsa"
-        passphrase = ssh_passphrase
+        import re
+        import paramiko
+        from django.conf import settings
 
-        # Initialize the SSH client
+        def run_command(ssh_client, command):
+            stdin, stdout, stderr = ssh_client.exec_command(command)
+            output = stdout.read().decode().strip()
+            error = stderr.read().decode().strip()
+            return (output or error).strip()
+
+        def extract_version(text):
+            match = re.search(r"(\d+\.\d+(?:\.\d+)?)", text)
+            return match.group(1) if match else None
+
         ssh = paramiko.SSHClient()
-
-        # Add the remote server's SSH key automatically to known hosts
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-        # Load the private key
-        # private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
-        private_key = paramiko.RSAKey.from_private_key_file(private_key_path, password=passphrase)
-
         try:
-            # Connect to the remote server using the private key
-            ssh.connect(hostname, port=port, username=username, pkey=private_key)
+            private_key = paramiko.RSAKey.from_private_key_file(
+                "/home/lib/lacddt/.ssh/id_rsa",
+                password=settings.SSH_PASSPHRASE
+            )
 
-            # Execute a command (example: list files in home directory)
-            stdin, stdout, stderr = ssh.exec_command("mysql -V;")
-            # stdin, stdout, stderr = ssh.exec_command("hostname;")
+            ssh.connect(
+                self.hostname,
+                port=22,
+                username=settings.SSH_USER_NAME,
+                pkey=private_key,
+                timeout=10
+            )
 
-            # Print the output
-            output = stdout.read().decode()
+            # -------------------------------------------------
+            # 1. Check PostgreSQL (PROCESS OR SERVICE RUNNING)
+            # -------------------------------------------------
+            postgres_process = run_command(ssh, "ps -ef | grep '[p]ostgres'")
+            postgres_service = run_command(ssh, "systemctl is-active postgresql 2>/dev/null")
 
-            return output
+            if postgres_process or postgres_service == "active":
+                version_output = run_command(ssh, "psql --version 2>/dev/null")
+                version = extract_version(version_output)
+                return f"PostgreSQL {version}" if version else "PostgreSQL"
 
-        except paramiko.AuthenticationException:
-            print("Authentication failed, please verify your credentials or key.")
+            # -------------------------------------------------
+            # 2. Check MySQL / MariaDB (PROCESS OR SERVICE RUNNING)
+            # -------------------------------------------------
+            mysql_process = run_command(ssh, "ps -ef | grep '[m]ysqld\\|[m]ariadbd'")
+            mysql_service = run_command(ssh,
+                                        "systemctl is-active mysqld 2>/dev/null || systemctl is-active mariadb 2>/dev/null")
 
-        except paramiko.SSHException as sshException:
-            print(f"Unable to establish SSH connection: {sshException}")
+            if mysql_process or mysql_service == "active":
 
-        except Exception as e:
-            print(f"An error occurred: {e}")
+                version_output = run_command(
+                    ssh,
+                    "mysql --version 2>/dev/null || mariadbd --version 2>/dev/null"
+                )
 
+                version = extract_version(version_output)
+
+                if "mariadb" in version_output.lower():
+                    return f"MariaDB {version}" if version else "MariaDB"
+                else:
+                    return f"MySQL {version}" if version else "No-DB"
+
+            # -------------------------------------------------
+            # 3. No database detected
+            # -------------------------------------------------
+            return "No-DB"
+
+        except Exception:
+            return "No-DB"
 
         finally:
-            # Close the SSH connection
             ssh.close()
-
 
     @property
     def ssh_nginx(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
         ssh_user_name = settings.SSH_USER_NAME
         ssh_passphrase = settings.SSH_PASSPHRASE
 
         hostname = self.hostname
-        port = 22  # Default SSH port
+        port = 22
         username = ssh_user_name
-        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"  # e.g., "/home/user/.ssh/id_rsa"
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
         passphrase = ssh_passphrase
 
-        # Initialize the SSH client
         ssh = paramiko.SSHClient()
-
-        # Add the remote server's SSH key automatically to known hosts
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-        # Load the private key
-        # private_key = paramiko.RSAKey.from_private_key_fil§e(private_key_path)
-        private_key = paramiko.RSAKey.from_private_key_file(private_key_path, password=passphrase)
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
 
         try:
-            # Connect to the remote server using the private key
             ssh.connect(hostname, port=port, username=username, pkey=private_key)
 
-            # Execute a command (example: list files in home directory)
-            stdin, stdout, stderr = ssh.exec_command("cat -t /etc/centos-release; nginx -V;")
-            # stdin, stdout, stderr = ssh.exec_command("hostname;")
+            # Get OS and nginx info
+            stdin, stdout, stderr = ssh.exec_command("cat /etc/rocky-release; nginx -v")
 
-            # Print the output
-            output = stdout.read().decode()
+            output = stdout.read().decode().strip()
 
-            return output
+            if not output:
+                return '-----'
+
+            lines = output.splitlines()
+            os_release = lines[0]
+
+            # Remove parentheses content, e.g. (Green Obsidian)
+            if "(" in os_release:
+                os_release = os_release.split("(")[0].strip()
+
+            # Remove the word "release" to get format "Rocky Linux 8.10"
+            # Usually, the output is like: "Rocky Linux release 8.10"
+            parts = os_release.split()
+            if "release" in parts:
+                release_index = parts.index("release")
+                # Remove "release"
+                parts.pop(release_index)
+                os_release = " ".join(parts)
+
+            return os_release
 
         except paramiko.AuthenticationException:
-            print("Authentication failed, please verify your credentials or key.")
+            return '-----'
 
         except paramiko.SSHException as sshException:
-            print(f"Unable to establish SSH connection: {sshException}")
+            return f'-----'
 
         except Exception as e:
-            print(f"An error occurred: {e}")
-
+            return f'-----'
 
         finally:
-            # Close the SSH connection
             ssh.close()
 
     @property
     def ssh_puppet_controlled(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
         ssh_user_name = settings.SSH_USER_NAME
         ssh_passphrase = settings.SSH_PASSPHRASE
 
         hostname = self.hostname
         port = 22  # Default SSH port
         username = ssh_user_name
-        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"  # e.g., "/home/user/.ssh/id_rsa"
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
         passphrase = ssh_passphrase
 
-        # Initialize the SSH client
         ssh = paramiko.SSHClient()
-
-        # Add the remote server's SSH key automatically to known hosts
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-        # Load the private key
-        # private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
-        private_key = paramiko.RSAKey.from_private_key_file(private_key_path, password=passphrase)
+        # Load private key with passphrase
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
 
         try:
-            # Connect to the remote server using the private key
+            # Connect
             ssh.connect(hostname, port=port, username=username, pkey=private_key)
 
-            # Execute a command (example: list files in home directory)
-            stdin, stdout, stderr = ssh.exec_command("rpm -qa | grep puppet")
-            # stdin, stdout, stderr = ssh.exec_command("hostname;")
+            # Query only puppet-agent version
+            command = "rpm -q --qf '%{VERSION}-%{RELEASE}\n' puppet-agent"
+            stdin, stdout, stderr = ssh.exec_command(command)
 
-            # Print the output
-            output = stdout.read().decode()
+            version = stdout.read().decode().strip()
 
-            return output
+            if not version:
+                return '-----'
+
+            # Extract only the version part before the first dash
+            clean_version = version.split('-')[0]
+
+            return f'Puppet {clean_version}'
 
         except paramiko.AuthenticationException:
-            print("Authentication failed, please verify your credentials or key.")
+            return '-----'
 
         except paramiko.SSHException as sshException:
-            print(f"Unable to establish SSH connection: {sshException}")
+            return f'-----'
 
         except Exception as e:
-            print(f"An error occurred: {e}")
-
+            return f'-----'
 
         finally:
-            # Close the SSH connection
             ssh.close()
 
     @property
     def ssh_httpd(self):
+        if not self.fetch_details:
+            return "SKIPPED"
         ssh_user_name = settings.SSH_USER_NAME
         ssh_passphrase = settings.SSH_PASSPHRASE
 
         hostname = self.hostname
-        port = 22  # Default SSH port
+        port = 22
         username = ssh_user_name
-        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"  # e.g., "/home/user/.ssh/id_rsa"
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
         passphrase = ssh_passphrase
 
-        # Initialize the SSH client
         ssh = paramiko.SSHClient()
-
-        # Add the remote server's SSH key automatically to known hosts
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-        # Load the private key
-        # private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
-        private_key = paramiko.RSAKey.from_private_key_file(private_key_path, password=passphrase)
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
 
         try:
-            # Connect to the remote server using the private key
             ssh.connect(hostname, port=port, username=username, pkey=private_key)
 
-            # Execute a command (example: list files in home directory)
-            stdin, stdout, stderr = ssh.exec_command("httpd -v;")
-            # stdin, stdout, stderr = ssh.exec_command("hostname;")
+            stdin, stdout, stderr = ssh.exec_command("httpd -v")
+            output = stdout.read().decode().strip()
 
-            # Print the output
-            output = stdout.read().decode()
+            if not output:
+                return '-----'
 
-            return output
+            # Example output:
+            # Server version: Apache/2.4.37 (Rocky Linux)
+            # Server built:   Sep 8 2025 14:18:35
+
+            lines = output.splitlines()
+
+            apache_version = None
+            build_date = None
+
+            for line in lines:
+                if "Server version:" in line:
+                    # Extract Apache/2.4.37
+                    apache_version = line.split("Server version:")[1].strip().split()[0]
+
+                if "Server built:" in line:
+                    # Extract "Sep 8 2025"
+                    parts = line.split("Server built:")[1].strip().split()
+                    if len(parts) >= 3:
+                        month = parts[0]
+                        year = parts[2]
+                        build_date = f"{year}/{month}"
+
+            if not apache_version:
+                return '-----'
+
+            if build_date:
+                return f"{apache_version}\nbuilt: {build_date}"
+
+            return apache_version
 
         except paramiko.AuthenticationException:
-            print("Authentication failed, please verify your credentials or key.")
+            return '-----'
 
         except paramiko.SSHException as sshException:
-            print(f"Unable to establish SSH connection: {sshException}")
+            return f'-----'
 
         except Exception as e:
-            print(f"An error occurred: {e}")
-
+            return f'-----'
 
         finally:
-            # Close the SSH connection
             ssh.close()
 
     @property
     def ssh_vmfs_root_used(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
         ssh_user_name = settings.SSH_USER_NAME
         ssh_passphrase = settings.SSH_PASSPHRASE
 
         hostname = self.hostname
-        port = 22  # Default SSH port
+        port = 22
         username = ssh_user_name
-        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"  # e.g., "/home/user/.ssh/id_rsa"
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
         passphrase = ssh_passphrase
 
-        # Initialize the SSH client
         ssh = paramiko.SSHClient()
-
-        # Add the remote server's SSH key automatically to known hosts
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-        # Load the private key
-        # private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
-        private_key = paramiko.RSAKey.from_private_key_file(private_key_path, password=passphrase)
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
 
         try:
-            # Connect to the remote server using the private key
             ssh.connect(hostname, port=port, username=username, pkey=private_key)
 
-            # Execute a command (example: list files in home directory)
             stdin, stdout, stderr = ssh.exec_command('df -h /dev/mapper/VMFS-root')
-            # stdin, stdout, stderr = ssh.exec_command("hostname;")
-
-            # Print the output
             output = stdout.read().decode()
+
             if output:
-                output_lines = output.splitlines()
-                for line in output_lines:
-                    if "Filesystem" in line:
+                for line in output.splitlines():
+                    if line.startswith("Filesystem"):
                         continue
-                    elif '/dev/mapper/VMFS-root' in line:
-                        # Extract only the Use% from the df output
-                        df_parts = line.split()
-                        if len(df_parts) >= 5:
-                            use_percent = df_parts[4]
-                            return (f"{use_percent}")
-                    else:
-                        print(line)
+
+                    if "/dev/mapper/VMFS-root" in line:
+                        parts = line.split()
+                        if len(parts) >= 5:
+                            used_str = parts[4]  # example "73%"
+                            # remove "%" and convert
+                            used = int(used_str.replace("%", ""))
+                            free = 100 - used
+                            return f"{free}%"
+
+            return ""
 
         except paramiko.AuthenticationException:
-            print("Authentication failed, please verify your credentials or key.")
+            return ''
 
         except paramiko.SSHException as sshException:
-            print(f"Unable to establish SSH connection: {sshException}")
+            return f''
 
         except Exception as e:
-            print(f"An error occurred: {e}")
-
+            return f''
 
         finally:
-            # Close the SSH connection
             ssh.close()
-
 
     @property
     def ssh_vmfs_apps_used(self):
+        if not self.fetch_details:
+            return "SKIPPED"
         ssh_user_name = settings.SSH_USER_NAME
         ssh_passphrase = settings.SSH_PASSPHRASE
 
         hostname = self.hostname
-        port = 22  # Default SSH port
+        port = 22
         username = ssh_user_name
-        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"  # e.g., "/home/user/.ssh/id_rsa"
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
         passphrase = ssh_passphrase
 
-        # Initialize the SSH client
         ssh = paramiko.SSHClient()
-
-        # Add the remote server's SSH key automatically to known hosts
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-        # Load the private key
-        # private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
-        private_key = paramiko.RSAKey.from_private_key_file(private_key_path, password=passphrase)
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
 
         try:
-            # Connect to the remote server using the private key
             ssh.connect(hostname, port=port, username=username, pkey=private_key)
 
-            # Execute a command (example: list files in home directory)
             stdin, stdout, stderr = ssh.exec_command('df -h /dev/mapper/VMFS-apps')
-            # stdin, stdout, stderr = ssh.exec_command("hostname;")
-
-            # Print the output
             output = stdout.read().decode()
+
             if output:
-                output_lines = output.splitlines()
-                for line in output_lines:
-                    if "Filesystem" in line:
+                for line in output.splitlines():
+                    if line.startswith("Filesystem"):
                         continue
-                    elif '/dev/mapper/VMFS-apps' in line:
-                        # Extract only the Use% from the df output
-                        df_parts = line.split()
-                        if len(df_parts) >= 5:
-                            use_percent = df_parts[4]
-                            return (f"{use_percent}")
-                    else:
-                        print(line)
+
+                    if "/dev/mapper/VMFS-apps" in line:
+                        parts = line.split()
+                        if len(parts) >= 5:
+                            used_str = parts[4]  # e.g. "67%"
+                            used = int(used_str.replace("%", ""))
+                            free = 100 - used
+                            return f"{free}%"
+
+            return ""
 
         except paramiko.AuthenticationException:
-            print("Authentication failed, please verify your credentials or key.")
+            return ''
 
         except paramiko.SSHException as sshException:
-            print(f"Unable to establish SSH connection: {sshException}")
+            return f''
 
         except Exception as e:
-            print(f"An error occurred: {e}")
-
+            return f''
 
         finally:
-            # Close the SSH connection
             ssh.close()
 
     @property
     def ssh_vmfs_data_used(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
         ssh_user_name = settings.SSH_USER_NAME
         ssh_passphrase = settings.SSH_PASSPHRASE
 
         hostname = self.hostname
-        port = 22  # Default SSH port
+        port = 22
         username = ssh_user_name
-        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"  # e.g., "/home/user/.ssh/id_rsa"
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
         passphrase = ssh_passphrase
 
-        # Initialize the SSH client
         ssh = paramiko.SSHClient()
-
-        # Add the remote server's SSH key automatically to known hosts
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-        # Load the private key
-        # private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
-        private_key = paramiko.RSAKey.from_private_key_file(private_key_path, password=passphrase)
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
 
         try:
-            # Connect to the remote server using the private key
             ssh.connect(hostname, port=port, username=username, pkey=private_key)
 
-            # Execute a command (example: list files in home directory)
             stdin, stdout, stderr = ssh.exec_command('df -h /dev/mapper/VMFS-data')
-            # stdin, stdout, stderr = ssh.exec_command("hostname;")
-
-            # Print the output
             output = stdout.read().decode()
+
             if output:
-                output_lines = output.splitlines()
-                for line in output_lines:
-                    if "Filesystem" in line:
+                for line in output.splitlines():
+                    if line.startswith("Filesystem"):
                         continue
-                    elif '/dev/mapper/VMFS-data' in line:
-                        # Extract only the Use% from the df output
-                        df_parts = line.split()
-                        if len(df_parts) >= 5:
-                            use_percent = df_parts[4]
-                            return (f"{use_percent}")
-                    else:
-                        print(line)
+
+                    if "/dev/mapper/VMFS-data" in line:
+                        parts = line.split()
+                        if len(parts) >= 5:
+                            used_str = parts[4]  # e.g. "79%"
+                            used = int(used_str.replace("%", ""))
+                            free = 100 - used
+                            return f"{free}%"
+
+            return ""
 
         except paramiko.AuthenticationException:
-            print("Authentication failed, please verify your credentials or key.")
+            return ''
 
         except paramiko.SSHException as sshException:
-            print(f"Unable to establish SSH connection: {sshException}")
+            return f''
 
         except Exception as e:
-            print(f"An error occurred: {e}")
+            return f''
+
+        finally:
+            ssh.close()
 
     @property
     def ssh_ip_address(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
         ssh_user_name = settings.SSH_USER_NAME
         ssh_passphrase = settings.SSH_PASSPHRASE
 
@@ -634,18 +1038,242 @@ class Vm(models.Model):
                 return ("Second address not found.")
 
         except paramiko.AuthenticationException:
-            print("Authentication failed, please verify your credentials or key.")
+            print("-----")
 
         except paramiko.SSHException as sshException:
-            print(f"Unable to establish SSH connection: {sshException}")
+            print(f"-----")
 
         except Exception as e:
-            print(f"An error occurred: {e}")
+            print(f"-----")
 
+    @property
+    def ssh_processors(self):
+        if not self.fetch_details:
+            return "SKIPPED"
 
+        ssh_user_name = settings.SSH_USER_NAME
+        ssh_passphrase = settings.SSH_PASSPHRASE
 
+        hostname = self.hostname
+        port = 22
+        username = ssh_user_name
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
+        passphrase = ssh_passphrase
 
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
+
+        try:
+            ssh.connect(hostname, port=port, username=username, pkey=private_key)
+
+            # Command to count processors (CPU cores / threads)
+            stdin, stdout, stderr = ssh.exec_command('grep -c ^processor /proc/cpuinfo')
+            output = stdout.read().decode().strip()
+
+            if output.isdigit():
+                return int(output)
+
+            return "-----"
+
+        except paramiko.AuthenticationException:
+            return '-----'
+
+        except paramiko.SSHException as sshException:
+            return f'-----'
+
+        except Exception as e:
+            return f'-----'
+
+        finally:
+            ssh.close()
+
+    @property
+    def ssh_mem_total_gb(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
+        ssh_user_name = settings.SSH_USER_NAME
+        ssh_passphrase = settings.SSH_PASSPHRASE
+
+        hostname = self.hostname
+        port = 22
+        username = ssh_user_name
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
+        passphrase = ssh_passphrase
+
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
+
+        try:
+            ssh.connect(hostname, port=port, username=username, pkey=private_key)
+
+            stdin, stdout, stderr = ssh.exec_command('cat /proc/meminfo | grep MemTotal')
+            output = stdout.read().decode().strip()
+
+            if output:
+                parts = output.split()
+                if len(parts) >= 2:
+                    try:
+                        mem_kb = int(parts[1])
+                        mem_gb = mem_kb / (1024 ** 2)  # convert kB to GB
+                        return round(mem_gb, 2)
+                    except ValueError:
+                        return "Unknown"
+
+            return "-----"
+
+        except paramiko.AuthenticationException:
+            return '------'
+
+        except paramiko.SSHException as sshException:
+            return f'------'
+
+        except Exception as e:
+            return f'-----'
+
+        finally:
+            ssh.close()
+
+    @property
+    def ssh_last_patch_days_ago(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
+        ssh_user_name = settings.SSH_USER_NAME
+        ssh_passphrase = settings.SSH_PASSPHRASE
+
+        hostname = self.hostname
+        port = 22
+        username = ssh_user_name
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
+        passphrase = ssh_passphrase
+
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
+
+        try:
+            ssh.connect(hostname, port=port, username=username, pkey=private_key)
+
+            cmd = 'boot=$(uptime -s); echo $(( ( $(date +%s) - $(date -d "$boot" +%s) ) / 86400 ))'
+            stdin, stdout, stderr = ssh.exec_command(cmd)
+            output = stdout.read().decode().strip()
+
+            if output.isdigit():
+                return int(output)
+            else:
+                return "-----"
+
+        except paramiko.AuthenticationException:
+            return '-----'
+
+        except paramiko.SSHException as sshException:
+            return f'-----'
+
+        except Exception as e:
+            return f'-----'
+
+        finally:
+            ssh.close()
+
+    @property
+    def ssh_healthy_check(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
+        ssh_user_name = settings.SSH_USER_NAME
+        ssh_passphrase = settings.SSH_PASSPHRASE
+
+        hostname = self.hostname
+        port = 22
+        username = ssh_user_name
+        private_key_path = "/home/lib/lacddt/.ssh/id_rsa"
+        passphrase = ssh_passphrase
+
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        private_key = paramiko.RSAKey.from_private_key_file(
+            private_key_path,
+            password=passphrase
+        )
+
+        # Command MUST be run via bash
+        command = (
+            'bash -c \''
+            'errors=$(journalctl -p err -n 20); '
+            'echo "$errors"; '
+            'if [ -z "$errors" ]; then echo "HEALTHY"; else echo "ERRORS"; fi'
+            '\''
+        )
+
+        try:
+            ssh.connect(hostname, port=port, username=username, pkey=private_key)
+
+            stdin, stdout, stderr = ssh.exec_command(command)
+            output = stdout.read().decode().strip()
+
+            if not output:
+                return '-----'
+
+            lines = output.splitlines()
+
+            status = lines[-1]  # HEALTHY or ERRORS
+            logs = "\n".join(lines[:-1])
+
+            if status == "HEALTHY":
+                return "HEALTHY"
+
+            return f"ERRORS\n{logs}"
+
+        except paramiko.AuthenticationException:
+            return '-----'
+
+        except paramiko.SSHException:
+            return '-----'
+
+        except Exception:
+            return '-----'
+
+        finally:
+            ssh.close()
+
+    @property
+    def days_since_last_health_check(self):
+        if not self.fetch_details:
+            return "SKIPPED"
+
+        if not self.last_health_check:
+            return "Never checked"
+
+        delta = now() - self.last_health_check
+        seconds = delta.total_seconds()
+
+        if seconds < 60:
+            return "Just now"
+        elif seconds < 3600:
+            minutes = int(seconds // 60)
+            return f"{minutes} min ago"
+        elif seconds < 86400:
+            hours = int(seconds // 3600)
+            return f"{hours} hour{'s' if hours > 1 else ''} ago"
+        else:
+            days = delta.days
+            return f"{days} day{'s' if days > 1 else ''} ago"
 
 class Testing_Status_r(models.Model):
     name = models.CharField(max_length=150)
@@ -692,3 +1320,35 @@ class AccessStatement(models.Model):
     notes = models.TextField('Notes', blank=True, null=True)
     def __str__(self):
         return self.url
+
+
+class GoogleAnalyticsStats(models.Model):
+    property_id = models.CharField(max_length=32, unique=True)
+    property_name = models.CharField(max_length=255)
+
+    date = models.DateField()
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+
+    daily_users = models.PositiveIntegerField(default=0)
+    monthly_users = models.PositiveIntegerField(default=0)
+
+    earliest_data_date = models.DateField(null=True, blank=True)
+
+    monthly_users_data = models.JSONField(default=dict, blank=True)
+    monthly_sessions_data = models.JSONField(default=dict, blank=True)
+    monthly_views_data = models.JSONField(default=dict, blank=True)
+
+    ga4_measurement_ids = models.JSONField(
+
+        default=list,
+
+        blank=True,
+
+        help_text="GA4 Measurement IDs belonging to this property",
+
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+

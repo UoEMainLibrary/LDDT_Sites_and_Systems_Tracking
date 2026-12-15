@@ -1,39 +1,40 @@
-from datetime import datetime
-from django.db.models import Q
-from django.shortcuts import render,redirect
-from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse
-from .forms import *
-from .filters import WebsiteFilter, VmFilter, shortwebsiteFilter, shortvmFilter
-from .models import *
+# Python standard library
+
 from datetime import *
-
-from openpyxl import Workbook
-from openpyxl.drawing.image import Image as XLImage
-from io import BytesIO
-import base64
-from datetime import date, timedelta, datetime
-from datetime import date, timedelta, datetime
+from collections import defaultdict
+from urllib.parse import urlsplit
 import calendar
-from django.core.cache import cache
-from django.utils import timezone  # ✅  correct import
-
-
-from django.shortcuts import render
-from django.http import JsonResponse
-from google.analytics.data_v1beta import BetaAnalyticsDataClient
-from google.analytics.data_v1beta.types import RunReportRequest, RunRealtimeReportRequest, DateRange, Metric
-from google.oauth2 import service_account
+import json
 import os
-from google.analytics.data_v1beta import (
-    BetaAnalyticsDataClient,
+# Django
+from django.db.models import Q, Count, Max, Min, OuterRef, Subquery
+from django.shortcuts import render, redirect
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse, JsonResponse
+from django.core.cache import cache
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+from django.core.management import call_command
+# Date utilities
+from dateutil.relativedelta import relativedelta
+# Google Analytics
+from google.analytics.data_v1beta import BetaAnalyticsDataClient
+from google.analytics.data_v1beta.types import (
     RunReportRequest,
     RunRealtimeReportRequest,
     DateRange,
     Metric,
-    Dimension,  # ✅  ADDED
+    Dimension,
 )
-
+from google.oauth2 import service_account
+# Excel reporting
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
+# Local application
+from .forms import *
+from .filters import WebsiteFilter, VmFilter, shortwebsiteFilter, shortvmFilter
+from .models import *
 import logging
 logger = logging.getLogger(__name__)
 
@@ -44,63 +45,119 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------------------------------------------------
 #######################################################################################################################
 def home(request):
-    # --------------websites
-    websites = Website.objects.filter(
-        Q(type__name__exact="SITE") & ~Q(activity__name__exact="DECOMMISSIONED")
-    ).order_by('ssl_expiry_date')
-    count_all_sites = Website.objects.filter(
+    today = timezone.now().date()
+    soon_date = today + timedelta(days=30)
+
+    sites = Website.objects.filter(
         Q(type__name__exact="SITE")
-    ).count
-    count_all_active = Website.objects.filter(
-        Q(type__name__exact="SITE") & Q(activity__name__exact="ACTIVE")
-    ).count
-    count_sites_workingon = Website.objects.filter(
-        Q(type__name__exact="SITE") & Q(tech_status__name__exact="WORKING ON")
-    ).count
-    count_sites_cert_sent = Website.objects.filter(
-        Q(type__name__exact="SITE") & Q(tech_status__name__exact="CERT SENT")
-    ).count
+    )
 
-    count_sites_issue = Website.objects.filter(
-        Q(type__name__exact="SITE") & Q(tech_status__name__exact="ISSUE")
-    ).count
+    active_sites = sites.exclude(activity__name__exact="DECOMMISSIONED")
+
+    websites = active_sites.order_by("ssl_expiry_date_new")
+
+    count_all_sites = sites.count()
+    count_all_active = sites.filter(activity__name__exact="ACTIVE").count()
+    count_sites_workingon = sites.filter(tech_status__name__exact="WORKING ON").count()
+    count_sites_cert_sent = sites.filter(tech_status__name__exact="CERT SENT").count()
+    count_sites_issue = sites.filter(tech_status__name__exact="ISSUE").count()
+
+    next_expiry = (
+        active_sites
+        .filter(
+            ssl_expiry_date_new__isnull=False,
+            ssl_expiry_date_new__gte=today
+        )
+        .order_by("ssl_expiry_date_new")
+        .first()
+    )
+
+    count_ssl_expired = active_sites.filter(
+        ssl_expiry_date_new__isnull=False,
+        ssl_expiry_date_new__lt=today
+    ).count()
+
+    count_ssl_expiring_30 = active_sites.filter(
+        ssl_expiry_date_new__isnull=False,
+        ssl_expiry_date_new__gte=today,
+        ssl_expiry_date_new__lte=soon_date
+    ).count()
+
+    count_http_ok = active_sites.filter(http_check_status="OK").count()
+    count_http_blocked = active_sites.filter(http_check_status="BLOCKED").count()
+    count_http_redirect = active_sites.filter(http_check_status="REDIRECT").count()
+    count_http_offline = active_sites.filter(http_check_status="OFFLINE").count()
+    count_http_ssl_error = active_sites.filter(http_check_status="SSL_ERROR").count()
+    count_http_error = active_sites.filter(http_check_status="ERROR").count()
+
+    count_global = active_sites.filter(url_access_scope="GLOBAL").count()
+    count_edlan_only = active_sites.filter(url_access_scope="EDLAN_ONLY").count()
+    count_manual_access = active_sites.filter(url_access_scope_manual=True).count()
+
+    top_ssl_providers = (
+        active_sites
+        .exclude(ssl_certificate_provider__isnull=True)
+        .exclude(ssl_certificate_provider="")
+        .values("ssl_certificate_provider")
+        .annotate(total=Count("id"))
+        .order_by("-total")[:5]
+    )
+
+    provider_labels = [item["ssl_certificate_provider"] for item in top_ssl_providers]
+    provider_counts = [item["total"] for item in top_ssl_providers]
+
     # -----------------subsites
-    count_all_subsites = Website.objects.filter(Q(type__name__exact="SUB-SITE")).count
-    count_all_active_subsites = Website.objects.filter(
-        Q(type__name__exact="SUB-SITE") & Q(activity__name__exact="ACTIVE")
-    ).count
-    count_subsites_workingon = Website.objects.filter(
-        Q(type__name__exact="SUB-SITE") & Q(tech_status__name__exact="WORKING ON")
-    ).count
-    count_subsites_issue = Website.objects.filter(
-        Q(type__name__exact="SUB-SITE") & Q(tech_status__name__exact="ISSUE")
-    ).count
-    # -----------------vm's
-    table_item_count_vms = Vm.objects.all().count
-    vms_working_on_status_count = Vm.objects.filter(
-        Q(vm_type__name__exact="VM") & Q(vm_status__name__exact="Working On")
-    ).count
+    subsites = Website.objects.filter(Q(type__name__exact="SUB-SITE"))
 
-    current_datetime_now = datetime.now()
-    current_datetime_now_tostring = current_datetime_now
+    count_all_subsites = subsites.count()
+    count_all_active_subsites = subsites.filter(activity__name__exact="ACTIVE").count()
+    count_subsites_workingon = subsites.filter(tech_status__name__exact="WORKING ON").count()
+    count_subsites_issue = subsites.filter(tech_status__name__exact="ISSUE").count()
 
-    return render(request, 'index.html', {
-        'count_all_sites': count_all_sites,
-        'count_all_active': count_all_active,
-        'count_sites_workingon': count_sites_workingon,
-        'count_sites_issue': count_sites_issue,
-        'websites': websites,
+    # -----------------VMs
+    vms = Vm.objects.filter(vm_type__name__exact="VM")
+
+    table_item_count_vms = vms.count()
+    vms_working_on_status_count = vms.filter(vm_status__name__exact="Working On").count()
+    vms_operational_count = table_item_count_vms - vms_working_on_status_count
+
+    current_datetime_now_tostring = timezone.now()
+
+    return render(request, "index.html", {
+        # websites
+        "websites": websites,
+        "count_all_sites": count_all_sites,
+        "count_all_active": count_all_active,
+        "count_sites_workingon": count_sites_workingon,
+        "count_sites_cert_sent": count_sites_cert_sent,
+        "count_sites_issue": count_sites_issue,
+        "next_expiry": next_expiry,
+        "count_ssl_expired": count_ssl_expired,
+        "count_ssl_expiring_30": count_ssl_expiring_30,
+        "count_http_ok": count_http_ok,
+        "count_http_blocked": count_http_blocked,
+        "count_http_redirect": count_http_redirect,
+        "count_http_offline": count_http_offline,
+        "count_http_ssl_error": count_http_ssl_error,
+        "count_http_error": count_http_error,
+        "count_global": count_global,
+        "count_edlan_only": count_edlan_only,
+        "count_manual_access": count_manual_access,
+        "provider_labels_json": json.dumps(provider_labels),
+        "provider_counts_json": json.dumps(provider_counts),
+
         # subsites
-        'count_all_subsites': count_all_subsites,
-        'count_all_active_subsites': count_all_active_subsites,
-        'count_subsites_workingon': count_subsites_workingon,
-        'count_subsites_issue': count_subsites_issue,
-        'current_datetime_now_tostring': current_datetime_now_tostring,
-        # vm's
-        'table_item_count_vms': table_item_count_vms,
-        'count_sites_cert_sent': count_sites_cert_sent,
-        'vms_working_on_status_count': vms_working_on_status_count,
+        "count_all_subsites": count_all_subsites,
+        "count_all_active_subsites": count_all_active_subsites,
+        "count_subsites_workingon": count_subsites_workingon,
+        "count_subsites_issue": count_subsites_issue,
 
+        # VMs
+        "table_item_count_vms": table_item_count_vms,
+        "vms_working_on_status_count": vms_working_on_status_count,
+        "vms_operational_count": vms_operational_count,
+
+        "current_datetime_now_tostring": current_datetime_now_tostring,
     })
 
 #######################################################################################################################
@@ -110,24 +167,39 @@ def home(request):
 #######################################################################################################################
 
 def websites_home(request):
-    websites = Website.objects.filter(
-        Q(type__name__exact="SITE") & ~Q(activity__name__exact="DECOMMISSIONED")
-    ).order_by('ssl_expiry_date')
-    table_item_count_sites = Website.objects.filter(
-        Q(type__name__exact="SITE") & ~Q(activity__name__exact="DECOMMISSIONED")
-    ).count
+    base_queryset = Website.objects.filter(
+        Q(type__name__exact="SITE") &
+        ~Q(activity__name__exact="DECOMMISSIONED")
+    )
+
+    websites = base_queryset.order_by("ssl_expiry_date_new")
+
     myFilter = WebsiteFilter(request.GET, queryset=websites)
     shortFilter = shortwebsiteFilter(request.GET, queryset=websites)
+
     websites = myFilter.qs
+
+    next_expiry = (
+        websites
+        .filter(
+            ssl_expiry_date_new__isnull=False,
+            ssl_expiry_date_new__gte=timezone.now().date()
+        )
+        .order_by("ssl_expiry_date_new")
+        .first()
+    )
+
     current_datetime_now = datetime.now()
     current_datetime_now_tostring = current_datetime_now.strftime("%Y/%B")
 
-    return render(request, 'website/websites_home.html', {
-        'websites': websites,
-        'myFilter': myFilter,
-        'shortFilter': shortFilter,
-        'table_item_count_sites': table_item_count_sites,
-        'current_datetime_now_tostring': current_datetime_now_tostring,
+    return render(request, "website/websites_home.html", {
+        "websites": websites,
+        "myFilter": myFilter,
+        "shortFilter": shortFilter,
+        "table_item_count_sites": websites.count(),
+        "current_datetime_now_tostring": current_datetime_now_tostring,
+        "next_expiry": next_expiry,
+        "now": timezone.now(),
     })
 
 
@@ -219,6 +291,632 @@ def websites_full_table(request):
 def websites_process_2(request):
     return render(request, 'website/websites_process_2.html')
 
+def export_websites_excel(request):
+    websites = Website.objects.all().order_by("common_name")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Websites"
+
+    ws.append([
+        "Status",
+        "HTTP Code",
+        "Expiry Date",
+        "Common Name",
+        "IP Address",
+        "Access",
+        "Server",
+        "Load Balancer",
+        "SSL Provider",
+    ])
+
+    for website in websites:
+        ws.append([
+            website.http_check_status or "N/A",
+            website.http_status_code or "N/A",
+            website.ssl_expiry_date_new.strftime("%Y-%m-%d") if website.ssl_expiry_date_new else "N/A",
+            website.common_name or "N/A",
+            website.url_ip or "N/A",
+            website.url_access_scope or "N/A",
+            website.server or "N/A",
+            website.load_balancer or "N/A",
+            website.ssl_certificate_provider or "N/A",
+        ])
+
+    response = HttpResponse(
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    response["Content-Disposition"] = 'attachment; filename="websites.xlsx"'
+
+    wb.save(response)
+    return response
+
+@login_required
+def export_website_report(request):
+
+    # --------------------------------------------------
+    # REPORTING PERIOD
+    # Last 12 completed calendar months
+    # --------------------------------------------------
+
+    today = timezone.localdate()
+    current_month = today.replace(day=1)
+
+    report_months = [
+        (current_month - relativedelta(months=i)).strftime("%Y-%m")
+        for i in range(12, 0, -1)
+    ]
+
+    period_start = report_months[0]
+    period_end = report_months[-1]
+
+    # --------------------------------------------------
+    # NORMALISE WEBSITE URL
+    # --------------------------------------------------
+
+    def normalise_url(value):
+
+        if not value:
+            return ""
+
+        value = str(value).strip()
+
+        if "://" not in value:
+            value = "https://" + value
+
+        try:
+            parsed = urlsplit(value)
+
+            hostname = (parsed.hostname or "").lower()
+            path = parsed.path.rstrip("/")
+
+            port = parsed.port
+
+            if port and port not in (80, 443):
+                hostname = f"{hostname}:{port}"
+
+            return hostname + path
+
+        except ValueError:
+            return ""
+
+    # --------------------------------------------------
+    # CLEAN DATABASE VALUES
+    # --------------------------------------------------
+
+    def clean_value(value):
+
+        if value is None:
+            return ""
+
+        value = str(value).strip()
+
+        if value.lower() in [
+            "",
+            "-",
+            "-----",
+            "none",
+            "n/a",
+            "unknown",
+            "not recorded"
+        ]:
+            return ""
+
+        return value
+
+    # --------------------------------------------------
+    # SAFE EXCEL TEXT
+    # --------------------------------------------------
+
+    def safe_text(value):
+
+        value = str(value if value is not None else "")
+
+        if value.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
+
+        return value
+
+    # --------------------------------------------------
+    # LOAD WEBSITE RECORDS
+    # --------------------------------------------------
+
+    websites = list(
+        Website.objects.all().order_by("common_name")
+    )
+
+    # --------------------------------------------------
+    # LOAD GA4 RECORDS
+    # --------------------------------------------------
+
+    ga4_lookup = defaultdict(list)
+
+    for stat in GoogleAnalyticsStats.objects.all():
+
+        key = normalise_url(stat.property_name)
+
+        if key:
+            ga4_lookup[key].append(stat)
+
+    # --------------------------------------------------
+    # LOAD VM RECORDS
+    # --------------------------------------------------
+
+    vm_hostname_lookup = defaultdict(list)
+    vm_ip_lookup = defaultdict(list)
+
+    for vm in Vm.objects.all():
+
+        hostname = clean_value(vm.hostname).lower().rstrip(".")
+        ip_address = clean_value(vm.ip_address)
+
+        if hostname:
+            vm_hostname_lookup[hostname].append(vm)
+
+        if ip_address:
+            vm_ip_lookup[ip_address].append(vm)
+
+    # --------------------------------------------------
+    # CREATE EXCEL WORKBOOK
+    # --------------------------------------------------
+
+    wb = Workbook()
+
+    ws = wb.active
+    ws.title = "Website Report"
+
+    headers = [
+        "URL",
+        "Description",
+        "Average Monthly Views",
+        "Months of Data",
+        "Application",
+        "Server",
+        "Technology Stack",
+        "Vulnerabilities",
+        "GA4 Last Updated",
+        "GA4 Match Status",
+        "VM Match Status",
+    ]
+
+    ws.append(headers)
+
+    # --------------------------------------------------
+    # PROCESS EACH WEBSITE
+    # --------------------------------------------------
+
+    for website in websites:
+
+        website_url = clean_value(website.url)
+        description = clean_value(website.function)
+        application = clean_value(website.application)
+        server_name = clean_value(website.server)
+
+        vulnerability = clean_value(
+            website.vulnerability_checked
+        )
+
+        # ----------------------------------------------
+        # GA4 MATCHING
+        # ----------------------------------------------
+
+        average_views = "N/A"
+        months_of_data = 0
+        ga4_last_updated = "N/A"
+        ga4_match_status = "No matching GA4 property"
+
+        website_key = normalise_url(website_url)
+
+        ga4_matches = ga4_lookup.get(website_key, [])
+
+        if len(ga4_matches) > 1:
+
+            ga4_match_status = "Multiple matching GA4 properties"
+
+        elif len(ga4_matches) == 1:
+
+            ga4_stat = ga4_matches[0]
+
+            ga4_match_status = "Matched by property name"
+
+            monthly_data = ga4_stat.monthly_views_data or {}
+
+            valid_views = []
+
+            if ga4_stat.last_synced_at:
+
+                sync_date = ga4_stat.last_synced_at.date()
+
+                sync_month = sync_date.strftime("%Y-%m")
+
+                ga4_last_updated = sync_date.strftime(
+                    "%Y-%m-%d"
+                )
+
+                if isinstance(monthly_data, dict):
+
+                    for month in report_months:
+
+                        # Exclude potentially incomplete months
+                        if month >= sync_month:
+                            continue
+
+                        # Exclude months before GA4 collection
+                        if ga4_stat.earliest_data_date:
+
+                            earliest = ga4_stat.earliest_data_date
+
+                            earliest_month = earliest.strftime(
+                                "%Y-%m"
+                            )
+
+                            if month < earliest_month:
+                                continue
+
+                            if (
+                                month == earliest_month
+                                and earliest.day > 1
+                            ):
+                                continue
+
+                        if month not in monthly_data:
+                            continue
+
+                        views = monthly_data[month]
+
+                        try:
+
+                            if isinstance(views, bool):
+                                continue
+
+                            views = int(views)
+
+                            if views >= 0:
+                                valid_views.append(views)
+
+                        except (TypeError, ValueError, OverflowError):
+                            continue
+
+            months_of_data = len(valid_views)
+
+            if months_of_data:
+
+                average_views = round(
+                    sum(valid_views) / months_of_data
+                )
+
+                if months_of_data < 12:
+                    ga4_match_status += " - Partial data"
+
+            else:
+
+                ga4_match_status += " - No complete months"
+
+        # ----------------------------------------------
+        # VM MATCHING
+        # ----------------------------------------------
+
+        matched_vm = None
+        vm_match_status = "No matching VM"
+
+        server = server_name.lower().rstrip(".")
+
+        vm_ip = clean_value(
+            website.vm_ip_address
+        )
+
+        hostname_matches = vm_hostname_lookup.get(
+            server, []
+        )
+
+        ip_matches = vm_ip_lookup.get(
+            vm_ip, []
+        )
+
+        if len(hostname_matches) == 1:
+
+            candidate = hostname_matches[0]
+
+            if ip_matches and candidate not in ip_matches:
+
+                vm_match_status = "Hostname/IP conflict"
+
+            else:
+
+                matched_vm = candidate
+                vm_match_status = "Matched by hostname"
+
+        elif len(hostname_matches) > 1:
+
+            vm_match_status = "Multiple hostname matches"
+
+        elif len(ip_matches) == 1:
+
+            matched_vm = ip_matches[0]
+            vm_match_status = "Matched by IP address"
+
+        elif len(ip_matches) > 1:
+
+            vm_match_status = "Multiple IP address matches"
+
+        # ----------------------------------------------
+        # TECHNOLOGY STACK
+        # ----------------------------------------------
+
+        technology_stack = []
+
+        if application:
+            technology_stack.append(
+                f"Application: {application}"
+            )
+
+        if matched_vm:
+
+            technology_fields = [
+                ("VM application", matched_vm.application),
+                ("OS", matched_vm.os_centos_assumed),
+                ("Apache", matched_vm.httpd),
+                ("Recorded OS / NGINX field", matched_vm.nginx),
+                ("Database", matched_vm.db),
+                ("PHP", matched_vm.php),
+                ("Java", matched_vm.java),
+                ("Python", matched_vm.python),
+                ("Tomcat", matched_vm.tomcat),
+                ("NPM", matched_vm.npm),
+            ]
+
+            for label, value in technology_fields:
+
+                value = clean_value(value)
+
+                if value:
+                    technology_stack.append(
+                        f"{label}: {value}"
+                    )
+
+        technology_stack_text = (
+            "\n".join(technology_stack)
+            if technology_stack
+            else "Not recorded"
+        )
+
+        # ----------------------------------------------
+        # ADD WEBSITE ROW
+        # ----------------------------------------------
+
+        ws.append([
+            safe_text(website_url or "N/A"),
+            safe_text(description or "Not recorded"),
+            average_views,
+            months_of_data,
+            safe_text(application or "Not recorded"),
+            safe_text(server_name or "Not recorded"),
+            safe_text(technology_stack_text),
+            safe_text(vulnerability or "Not recorded"),
+            ga4_last_updated,
+            ga4_match_status,
+            vm_match_status,
+        ])
+
+        # Clickable website URL
+
+        url_cell = ws.cell(
+            row=ws.max_row,
+            column=1
+        )
+
+        if website_url.lower().startswith(
+            ("https://", "http://")
+        ):
+            url_cell.hyperlink = website_url
+
+            url_cell.font = Font(
+                color="0563C1",
+                underline="single"
+            )
+
+    # --------------------------------------------------
+    # FORMAT HEADER
+    # --------------------------------------------------
+
+    header_fill = PatternFill(
+        fill_type="solid",
+        fgColor="563D7C"
+    )
+
+    for cell in ws[1]:
+
+        cell.fill = header_fill
+
+        cell.font = Font(
+            bold=True,
+            color="FFFFFF"
+        )
+
+        cell.alignment = Alignment(
+            horizontal="center",
+            vertical="center",
+            wrap_text=True
+        )
+
+    ws.row_dimensions[1].height = 30
+
+    # --------------------------------------------------
+    # FORMAT DATA ROWS
+    # --------------------------------------------------
+
+    alternate_fill = PatternFill(
+        fill_type="solid",
+        fgColor="F2F2F7"
+    )
+
+    for row in ws.iter_rows(min_row=2):
+
+        for cell in row:
+
+            cell.alignment = Alignment(
+                vertical="top",
+                wrap_text=True
+            )
+
+            if cell.row % 2 == 0:
+                cell.fill = alternate_fill
+
+        row[2].number_format = "#,##0"
+
+        row[2].alignment = Alignment(
+            horizontal="right",
+            vertical="top"
+        )
+
+        row[3].alignment = Alignment(
+            horizontal="center",
+            vertical="top"
+        )
+
+    # --------------------------------------------------
+    # COLUMN WIDTHS
+    # --------------------------------------------------
+
+    column_widths = {
+        1: 55,   # URL
+        2: 60,   # Description
+        3: 22,   # Average Monthly Views
+        4: 16,   # Months of Data
+        5: 25,   # Application
+        6: 45,   # Server
+        7: 50,   # Technology Stack
+        8: 45,   # Vulnerabilities
+        9: 20,   # GA4 Last Updated
+        10: 42,  # GA4 Match Status
+        11: 30,  # VM Match Status
+    }
+
+    for column, width in column_widths.items():
+
+        ws.column_dimensions[
+            get_column_letter(column)
+        ].width = width
+
+    ws.freeze_panes = "B2"
+    ws.auto_filter.ref = ws.dimensions
+
+    # --------------------------------------------------
+    # REPORT INFORMATION SHEET
+    # --------------------------------------------------
+
+    info = wb.create_sheet("Report Information")
+
+    information = [
+        [
+            "Report",
+            "Digital Library Website Report"
+        ],
+        [
+            "Generated",
+            today.strftime("%Y-%m-%d")
+        ],
+        [
+            "Reporting period start",
+            period_start
+        ],
+        [
+            "Reporting period end",
+            period_end
+        ],
+        [
+            "Total website records",
+            len(websites)
+        ],
+        [
+            "Average Monthly Views",
+            "Average of available complete calendar months "
+            "within the reporting period."
+        ],
+        [
+            "Missing months",
+            "Excluded from the average, not treated as zero."
+        ],
+        [
+            "Months of Data",
+            "Number of monthly values used in the calculation."
+        ],
+        [
+            "GA4 matching",
+            "Exact normalised URL and GA4 property name match. "
+            "Property-level statistics may include other URLs. "
+            "Figures should not be summed across websites "
+            "without checking property coverage."
+        ],
+        [
+            "Server",
+            "Server hostname recorded against the website "
+            "in the Tracking App database."
+        ],
+        [
+            "Technology Stack",
+            "Existing website and VM information. "
+            "VM information may describe shared infrastructure."
+        ],
+        [
+            "Vulnerabilities",
+            "Existing recorded vulnerability information. "
+            "Not a new vulnerability assessment."
+        ],
+        [
+            "Missing information",
+            "N/A or Not recorded does not indicate zero usage "
+            "or absence of vulnerabilities."
+        ],
+        [
+            "Website scope",
+            "All website records, including inactive or "
+            "decommissioned records where present."
+        ],
+    ]
+
+    for item in information:
+        info.append(item)
+
+    info.column_dimensions["A"].width = 32
+    info.column_dimensions["B"].width = 110
+
+    for row in info.iter_rows():
+
+        row[0].font = Font(bold=True)
+
+        for cell in row:
+
+            cell.alignment = Alignment(
+                vertical="top",
+                wrap_text=True
+            )
+
+        info.row_dimensions[row[0].row].height = 32
+
+    # --------------------------------------------------
+    # RETURN EXCEL FILE
+    # --------------------------------------------------
+
+    filename = (
+        f"website_report_{today.strftime('%Y-%m-%d')}.xlsx"
+    )
+
+    response = HttpResponse(
+        content_type=(
+            "application/vnd.openxmlformats-officedocument"
+            ".spreadsheetml.sheet"
+        )
+    )
+
+    response["Content-Disposition"] = (
+        f'attachment; filename="{filename}"'
+    )
+
+    wb.save(response)
+
+    return response
+
 
 ############################# WEBSITES CRUD
 def create_website(request):
@@ -235,14 +933,31 @@ def website_details(request, id):
 
 
 def update_website(request, id):
+
     website = Website.objects.get(id=id)
-    website_form = WebsiteForm(request.POST or None, instance=website)
+
+    website_form = WebsiteForm(
+        request.POST or None,
+        instance=website
+    )
 
     if website_form.is_valid():
-        website_form.save()
-        return redirect('websites_home')
 
-    return render(request, 'website_form.html', {'website_form': website_form, 'website': website})
+        website_form.save()
+
+        return redirect(
+            'website_details',
+            website.id
+        )
+
+    return render(
+        request,
+        'website_form.html',
+        {
+            'website_form': website_form,
+            'website': website
+        }
+    )
 
 
 def delete_website(request, id):
@@ -300,17 +1015,28 @@ def create_subsite(request):
 
 def vm_home(request):
     vms = Vm.objects.all()
-    table_item_count_vms = Vm.objects.all().count
+    table_item_count_vms = Vm.objects.count()
     myFilter = VmFilter(request.GET, queryset=vms)
     shortFilter = shortvmFilter(request.GET, queryset=vms)
     vms = myFilter.qs
+
+    last_cron_run = Vm.objects.exclude(last_cron_run__isnull=True).order_by('-last_cron_run').values_list('last_cron_run', flat=True).first()
 
     return render(request, 'vm/vms_home.html', {
         'vms': vms,
         'myFilter': myFilter,
         'shortFilter': shortFilter,
         'table_item_count_vms': table_item_count_vms,
+        'last_cron_run': last_cron_run,
     })
+
+@require_POST
+def run_vm_update(request):
+    try:
+        call_command('script_copy_properties')
+        return JsonResponse({'status': 'success'})
+    except Exception as e:
+        return JsonResponse({'status': 'error', 'message': str(e)}, status=500)
 
 
 def vms_working_on(request):
@@ -474,296 +1200,461 @@ def delete_statement(request, id):
 # ---------------------------------------------------------------------------------------------------------------------
 #######################################################################################################################
 
-# === CONFIG ===
-GA_PROPERTIES = [
-    {"name": "Exampapers", "id": "382924447"},
-    {"name": "Archives Collections", "id": "367934488"},
-    {"name": "Collections", "id": "347147610"},
-    {"name": "Lyell", "id": "511195520"},
-    {"name": "LHSA", "id": "511237856"},
-    {"name": "Walter Scott", "id": "511168474"},
-    {"name": "LUCID", "id": "511244975"},
-    {"name": "IllustratingScott", "id": "511214007"},
-    {"name": "Archives.lib", "id": "511778179"},
-    {"name": "Arsanatomica.lib", "id": "511751914"},
-    {"name": "Chartingthenation.lib", "id": "511749816"},
-    {"name": "Luna", "id": "383741097"},
-    {"name": "Leganto", "id": "384843296"},
-    {"name": "Library Blogs", "id": "347071499"},
-    {"name": "DiscoverED", "id": "370799052"},
-    {"name": "Aura", "id": "382911188"},
-    {"name": "Era", "id": "391408836"},
-    {"name": "HWU", "id": "382928678"},
-    {"name": "QMU", "id": "382912134"},
-    {"name": "RSC", "id": "382918256"},
-    {"name": "STA", "id": "382918682"},
-    {"name": "DataShare", "id": "389022533"},
-    {"name": "Exhibitions", "id": "384908156"},
-    {"name": "Our History", "id": "345202489"},
-    {"name": "Statacc", "id": "447420661"},
-    {"name": "Ideas", "id": "451235618"},
-    {"name": "Digital Colletions", "id": "507278994"},
-    {"name": "Images Teaching", "id": "450459257"},
-    {"name": "Pizan", "id": "455961874"},
-    {"name": "Library Registration", "id": "386789431"},
-    {"name": "Mantra", "id": "391409531"},
-    {"name": "Pointsofarrival", "id": "350302368"},
-    {"name": "Fairbairn", "id": "350314353"},
-    {"name": "HIV-aids-resources", "id": "347189427"},
-    {"name": "Openbooks", "id": "350304777"},
-    {"name": "sjac-collection", "id": "350327347"},
-    {"name": "geddes", "id": "350285942"},
-    # add more properties here
-]
-
-KEY_FILE = os.path.join(os.path.dirname(__file__), "../../ga4access.json")
-
-
-# === Helper functions ===
-def _get_report(client, property_id, metric_name, start_date, end_date):
-    """Run a standard GA4 report for sessions, etc."""
-    try:
-        request = RunReportRequest(
-            property=f"properties/{property_id}",
-            metrics=[Metric(name=metric_name)],
-            date_ranges=[DateRange(start_date=start_date, end_date=end_date)],
-        )
-        response = client.run_report(request)
-        return int(response.rows[0].metric_values[0].value) if response.rows else 0
-    except Exception as e:
-        print(f"⚠️ GA4 error for {property_id}: {e}")
-        return 0
-
-
-def _get_first_recorded_date(client, property_id):
-    """Get first available date for property data."""
-    try:
-        request = RunReportRequest(
-            property=f"properties/{property_id}",
-            dimensions=[Dimension(name="date")],
-            metrics=[Metric(name="sessions")],
-            date_ranges=[DateRange(start_date="2015-08-14", end_date="today")],
-            order_bys=[{"dimension": {"dimension_name": "date"}, "desc": False}],
-            limit=1,
-        )
-        response = client.run_report(request)
-        if response.rows:
-            first_date_str = response.rows[0].dimension_values[0].value
-            return datetime.strptime(first_date_str, "%Y%m%d").strftime("%Y-%m-%d")
-    except Exception as e:
-        print(f"⚠️ Error getting first recorded date for {property_id}: {e}")
-    return None
-
-
-def _fetch_ga4_data():
-    """Fetch GA4 analytics data for all properties and return dashboard + monthly summaries."""
-    logger.info("=== Starting GA4 data fetch ===")
-
-    credentials = service_account.Credentials.from_service_account_file(KEY_FILE)
-    client = BetaAnalyticsDataClient(credentials=credentials)
-
-    dashboard_data = []
-    monthly_dashboard = []
-
-    today = datetime.today()
-    months_list = []
-
-    # ✅ Real 12-month list, from oldest to newest
-    for i in range(11, -1, -1):
-        dt = (today.replace(day=1) - timedelta(days=i * 30))
-        month_start = datetime(dt.year, dt.month, 1)
-        months_list.append(month_start.strftime("%Y-%m"))
-    logger.info("Months list prepared: %s", months_list)
-
-    for prop in GA_PROPERTIES:
-        prop_id = prop["id"]
-        prop_name = prop["name"]
-        logger.info("Fetching GA4 data for property: %s (%s)", prop_name, prop_id)
-
-        # === Realtime active users ===
-        try:
-            realtime_request = RunRealtimeReportRequest(
-                property=f"properties/{prop_id}",
-                metrics=[Metric(name="activeUsers")]
-            )
-            realtime_response = client.run_realtime_report(realtime_request)
-            active_30min = int(realtime_response.rows[0].metric_values[0].value) if realtime_response.rows else 0
-            connection_status = "🟢 Connected"
-        except Exception as e:
-            logger.warning("Realtime report failed for %s: %s", prop_name, e)
-            active_30min = 0
-            connection_status = "🔴 Not Connected"
-
-        # === Sessions over time ===
-        visits_30days = _get_report(client, prop_id, "sessions", "30daysAgo", "today")
-        visits_6months = _get_report(client, prop_id, "sessions", "180daysAgo", "today")
-        visits_year = _get_report(client, prop_id, "sessions", "365daysAgo", "today")
-        first_recorded_date = _get_first_recorded_date(client, prop_id)
-
-        # === Receiving status ===
-        if active_30min > 0:
-            receiving_status = "🟢 Receiving data now"
-        elif visits_30days > 0:
-            receiving_status = "🟡 Received data recently"
-        else:
-            receiving_status = "🔴 No recent data"
-
-        # === Trend analysis ===
-        trend = "➖ Steady"
-        try:
-            if first_recorded_date and visits_30days > 0:
-                start_date = datetime.strptime(first_recorded_date, "%Y-%m-%d")
-                days_since_start = max((today - start_date).days, 1)
-                historical_avg = visits_year / days_since_start
-                recent_avg = visits_30days / 30
-                if recent_avg > historical_avg * 1.1:
-                    trend = "📈 Up"
-                elif recent_avg < historical_avg * 0.9:
-                    trend = "📉 Down"
-        except Exception as e:
-            logger.warning("Trend calc error for %s: %s", prop_name, e)
-
-        # === Append to dashboard table ===
-        row = {
-            "property_name": prop_name,
-            "connection_status": connection_status,
-            "active_30min": active_30min,
-            "visits_30days": visits_30days,
-            "visits_6months": visits_6months,
-            "visits_year": visits_year,
-            "first_recorded_date": first_recorded_date or "N/A",
-            "receiving_status": receiving_status,
-            "trend": trend,
-        }
-        dashboard_data.append(row)
-        logger.info("Added dashboard row: %s", row)
-
-        # === Monthly visits for chart ===
-        monthly_visits = []
-        for month_str in months_list:
-            year, month = map(int, month_str.split("-"))
-            start_of_month = datetime(year, month, 1)
-            end_of_month = datetime(year, month, calendar.monthrange(year, month)[1])
-            visits = _get_report(
-                client, prop_id, "sessions",
-                start_of_month.strftime("%Y-%m-%d"),
-                end_of_month.strftime("%Y-%m-%d")
-            )
-            monthly_visits.append(visits)
-        monthly_dashboard.append({
-            "property_name": prop_name,
-            "monthly_visits": monthly_visits
-        })
-        logger.info("Added monthly data for %s: %s", prop_name, monthly_visits)
-
-    logger.info("=== GA4 data fetch complete — %d properties ===", len(dashboard_data))
-    return dashboard_data, monthly_dashboard, months_list
-
-
 # === Main view ===
 def ga4_report(request):
-    CACHE_KEY = "ga4_cached_data"
-    CACHE_TIMEOUT = None  # ♾️ Keep data until refresh
+    stats = GoogleAnalyticsStats.objects.all().order_by("property_name")
 
-    # --- AJAX refresh ---
-    if request.headers.get("x-requested-with") == "XMLHttpRequest":
-        dashboard_data, monthly_dashboard, months_list = _fetch_ga4_data()
-        payload = {
-            "dashboard": dashboard_data,
-            "monthly": monthly_dashboard,
-            "months": months_list,
-            "last_updated": timezone.now().strftime("%Y-%m-%d %H:%M:%S"),
-        }
-        cache.set(CACHE_KEY, payload, CACHE_TIMEOUT)
-        logger.info("🧭 Refreshed GA4 data — %d rows", len(dashboard_data))
-        return JsonResponse(payload)
+    total_services = stats.count()
 
-    # --- Excel export (with chart) ---
-    if request.GET.get("export") == "excel" or request.method == "POST":
-        logger.info("📤 Exporting GA4 Excel report...")
+    last_update_obj = (
+        GoogleAnalyticsStats.objects
+        .exclude(last_synced_at__isnull=True)
+        .order_by("-last_synced_at")
+        .first()
+    )
 
-        cached = cache.get(CACHE_KEY)
-        if cached:
-            dashboard_data = cached["dashboard"]
-            monthly_dashboard = cached["monthly"]
-            months_list = cached["months"]
-        else:
-            dashboard_data, monthly_dashboard, months_list = _fetch_ga4_data()
+    months = []
 
-        # Decode the chart image if provided
-        chart_image_data = None
-        if request.body:
-            try:
-                import json
-                body = json.loads(request.body.decode())
-                if body.get("chart_image"):
-                    chart_image_data = base64.b64decode(body["chart_image"].split(",")[1])
-                    logger.info("🖼️ Received chart image for export.")
-            except Exception as e:
-                logger.warning("Chart image decode failed: %s", e)
+    sample = stats.first()
 
-        wb = Workbook()
+    if sample:
+        month_keys = set()
 
-        # === Dashboard Sheet ===
-        ws1 = wb.active
-        ws1.title = "Dashboard"
-        ws1.append([
-            "Property Name", "Connection", "Receiving", "Trend",
-            "Active (30m)", "30 Days", "6 Months", "1 Year", "First Recorded Date"
-        ])
-        for row in dashboard_data:
-            ws1.append([
-                row["property_name"],
-                row["connection_status"],
-                row["receiving_status"],
-                row["trend"],
-                row["active_30min"],
-                row["visits_30days"],
-                row["visits_6months"],
-                row["visits_year"],
-                row["first_recorded_date"]
-            ])
+        if sample.monthly_users_data:
+            month_keys.update(sample.monthly_users_data.keys())
 
-        # === Monthly Data Sheet ===
-        ws2 = wb.create_sheet("Monthly Visits")
-        header = ["Property Name"] + months_list
-        ws2.append(header)
-        for r in monthly_dashboard:
-            ws2.append([r["property_name"]] + r["monthly_visits"])
+        if sample.monthly_sessions_data:
+            month_keys.update(sample.monthly_sessions_data.keys())
 
-        # === Chart Sheet (if available) ===
-        if chart_image_data:
-            ws3 = wb.create_sheet("Chart")
-            img_stream = BytesIO(chart_image_data)
-            img = XLImage(img_stream)
-            img.width = 900
-            img.height = 400
-            ws3.add_image(img, "A1")
-            ws3["A15"] = "GA4 Monthly Visits Chart"
-            logger.info("🖼️ Chart image embedded into Excel.")
+        if sample.monthly_views_data:
+            month_keys.update(sample.monthly_views_data.keys())
 
-        # === Return file ===
-        response = HttpResponse(
-            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        months = sorted(month_keys)
+
+    properties = []
+
+    for stat in stats:
+        properties.append({
+            "property_id": stat.property_id,
+            "property_name": stat.property_name,
+
+            # GA4 web-stream Measurement IDs
+            "ga4_measurement_ids": stat.ga4_measurement_ids or [],
+
+            "earliest_data_date": stat.earliest_data_date,
+
+            # Active users by month
+            "monthly_users_data": stat.monthly_users_data or {},
+
+            # Sessions by month
+            "monthly_sessions_data": stat.monthly_sessions_data or {},
+
+            # Page views shown as visits in the template
+            "monthly_visits_data": stat.monthly_views_data or {},
+        })
+
+    context = {
+        "properties": properties,
+        "months": months,
+        "total_services": total_services,
+        "last_update": (
+            last_update_obj.last_synced_at
+            if last_update_obj
+            else None
+        ),
+    }
+
+    return render(
+        request,
+        "ga4_reports.html",
+        context,
+    )
+
+
+def ga4_years_visits(request):
+    months = []
+    today = date.today()
+
+    for i in range(11, -1, -1):
+        y = today.year
+        m = today.month - i
+        while m <= 0:
+            m += 12
+            y -= 1
+        months.append(f"{y}-{m:02d}")
+
+    property_ids = GoogleAnalyticsStats.objects.values_list("property_id", flat=True).distinct()
+
+    properties = []
+    yearly_columns = set()
+
+    for pid in property_ids:
+        latest_date = (
+            GoogleAnalyticsStats.objects
+            .filter(property_id=pid)
+            .aggregate(Max("date"))["date__max"]
         )
-        response["Content-Disposition"] = 'attachment; filename="GA4_Report.xlsx"'
-        wb.save(response)
-        logger.info("✅ Excel file generated and sent.")
-        return response
+        stat = GoogleAnalyticsStats.objects.get(property_id=pid, date=latest_date)
 
-    # --- Normal page load ---
-    cached = cache.get(CACHE_KEY)
-    if cached:
-        dashboard_data = cached.get("dashboard", [])
-        monthly_dashboard = cached.get("monthly", [])
-        months_list = cached.get("months", [])
-        last_updated = cached.get("last_updated")
-    else:
-        dashboard_data, monthly_dashboard, months_list, last_updated = [], [], [], None
+        # Directly use the field, no json.loads needed
+        monthly_data = stat.monthly_users_data or {}
 
-    return render(request, "ga4_reports.html", {
-        "dashboard_data": dashboard_data,
-        "monthly_dashboard": monthly_dashboard,
-        "months_list": months_list,
-        "last_updated": last_updated,
-    })
+        yearly_data = defaultdict(int)
+        for month_key, value in monthly_data.items():
+            year = int(month_key.split("-")[0])
+            yearly_data[year] += int(value)
+            yearly_columns.add(year)
+
+        stat.monthly_data = monthly_data
+        stat.yearly_data = yearly_data
+
+        properties.append(stat)
+
+    context = {
+        "properties": properties,
+        "months": months,
+        "yearly_columns": sorted(yearly_columns),
+    }
+
+    return render(request, "ga4_pages/ga4_years_visits.html", context)
+
+def ga4_last_12_months_sessions(request):
+    months = []
+    today = date.today()
+
+    for i in range(11, -1, -1):
+        y = today.year
+        m = today.month - i
+        while m <= 0:
+            m += 12
+            y -= 1
+        months.append(f"{y}-{m:02d}")
+
+    property_ids = GoogleAnalyticsStats.objects.values_list("property_id", flat=True).distinct()
+
+    properties = []
+    yearly_columns = set()
+
+    for pid in property_ids:
+        latest_date = (
+            GoogleAnalyticsStats.objects
+            .filter(property_id=pid)
+            .aggregate(Max("date"))["date__max"]
+        )
+
+        stat = GoogleAnalyticsStats.objects.get(property_id=pid, date=latest_date)
+
+        monthly_sessions = stat.monthly_sessions_data or {}
+
+        yearly_data = defaultdict(int)
+        for month_key, value in monthly_sessions.items():
+            year = int(month_key.split("-")[0])
+            yearly_data[year] += int(value)
+            yearly_columns.add(year)
+
+        stat.monthly_sessions = monthly_sessions
+        stat.yearly_data_sessions = yearly_data
+
+        properties.append(stat)
+
+    context = {
+        "properties": properties,
+        "months": months,
+        "yearly_columns": sorted(yearly_columns),
+    }
+
+    return render(request, "ga4_pages/ga4_12mts_sessions.html", context)
+
+
+
+
+
+def _pct_change_series(values):
+    """
+    values: list[int]
+    returns: list[float|None] same length (first None; also None if previous month is 0)
+    """
+    out = [None]
+    for i in range(1, len(values)):
+        prev = values[i - 1]
+        curr = values[i]
+        if prev == 0:
+            out.append(None)
+        else:
+            out.append(round(((curr - prev) / prev) * 100.0, 2))
+    return out
+
+
+def top_properties_last12m_sessions_chart(request):
+    today = timezone.localdate()
+
+    # Last 12 months keys and labels
+    month_keys = []
+    month_labels = []
+    for i in range(11, -1, -1):
+        d = today - relativedelta(months=i)
+        month_keys.append(d.strftime("%Y-%m"))
+        month_labels.append(d.strftime("%b %Y"))
+
+    # Latest snapshot date per property
+    latest_date_subq = (
+        GoogleAnalyticsStats.objects
+        .filter(property_id=OuterRef("property_id"))
+        .order_by("-date")
+        .values("date")[:1]
+    )
+
+    # Latest row per property (so JSON reflects the most recent sync)
+    latest_rows = (
+        GoogleAnalyticsStats.objects
+        .annotate(latest_date=Subquery(latest_date_subq))
+        .filter(date=Subquery(latest_date_subq))
+        .only("property_id", "property_name", "monthly_sessions_data")
+    )
+
+    ranked = []
+    for row in latest_rows:
+        msd = row.monthly_sessions_data or {}
+        sessions_series = [int(msd.get(k, 0) or 0) for k in month_keys]
+        total_12m = sum(sessions_series)  # rank by total sessions over 12 months
+        ranked.append((total_12m, row.property_id, row.property_name, sessions_series))
+
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    top10 = ranked[:10]
+
+    # Chart 1: monthly sessions datasets
+    sessions_datasets = []
+    # Chart 2: monthly growth datasets
+    growth_datasets = []
+
+    for total_12m, pid, name, sessions_series in top10:
+        sessions_datasets.append({
+            "label": name,
+            "data": sessions_series,
+            "tension": 0.25,
+        })
+
+        growth_series = _pct_change_series(sessions_series)
+        growth_datasets.append({
+            "label": name,
+            "data": growth_series,
+            "tension": 0.25,
+            "spanGaps": True,  # draw across None values
+        })
+
+    context = {
+        "labels_json": json.dumps(month_labels),
+        "datasets_json": json.dumps(sessions_datasets),
+        "growth_datasets_json": json.dumps(growth_datasets),
+    }
+    return render(request, "ga4_pages/top_properties_last12m_sessions_chart.html", context)
+
+def ga4_last_12_months_active_users(request):
+    # last 12 months keys YYYY-MM
+    today = date.today()
+    months = []
+    for i in range(11, -1, -1):
+        y = today.year
+        m = today.month - i
+        while m <= 0:
+            m += 12
+            y -= 1
+        months.append(f"{y}-{m:02d}")
+
+    # latest row per property
+    property_ids = GoogleAnalyticsStats.objects.values_list("property_id", flat=True).distinct()
+
+    properties = []
+    for pid in property_ids:
+        latest_date = (
+            GoogleAnalyticsStats.objects
+            .filter(property_id=pid)
+            .aggregate(Max("date"))["date__max"]
+        )
+        stat = GoogleAnalyticsStats.objects.get(property_id=pid, date=latest_date)
+
+        # ✅ make it match the table template (dict with YYYY-MM keys)
+        stat.monthly_data = stat.monthly_users_data or {}
+
+        properties.append(stat)
+
+    context = {
+        "properties": sorted(properties, key=lambda s: (s.property_name or "").lower()),
+        "months": months,
+    }
+    return render(request, "ga4_pages/ga4_12mts_active_users.html", context)
+
+
+
+
+
+
+
+from collections import defaultdict
+from dateutil.relativedelta import relativedelta
+
+from django.db.models import OuterRef, Subquery
+from django.http import HttpResponse
+from django.utils import timezone
+
+from openpyxl import Workbook
+from openpyxl.utils import get_column_letter
+
+from lddt_app.models import GoogleAnalyticsStats
+
+
+def _pct_change_series(values):
+    out = [None]
+    for i in range(1, len(values)):
+        prev = values[i - 1]
+        curr = values[i]
+        if prev == 0:
+            out.append(None)
+        else:
+            out.append(round(((curr - prev) / prev) * 100.0, 2))
+    return out
+
+
+def _safe_sheet_title(title: str) -> str:
+    bad = ['\\', '/', '*', '?', ':', '[', ']']
+    for ch in bad:
+        title = title.replace(ch, " ")
+    return title[:31] or "Sheet"
+
+
+def _add_sheet(wb: Workbook, title: str, headers: list, rows: list):
+    ws = wb.create_sheet(title=_safe_sheet_title(title))
+    ws.append(headers)
+
+    for r in rows:
+        ws.append(r)
+
+    for col_idx, header in enumerate(headers, start=1):
+        ws.cell(row=1, column=col_idx).font = ws.cell(row=1, column=col_idx).font.copy(bold=True)
+        ws.column_dimensions[get_column_letter(col_idx)].width = min(max(len(str(header)) + 2, 12), 40)
+
+    return ws
+
+
+def ga4_export_all_excel(request):
+    today = timezone.localdate()
+    month_keys = [(today - relativedelta(months=i)).strftime("%Y-%m") for i in range(11, -1, -1)]
+
+    latest_date_subq = (
+        GoogleAnalyticsStats.objects
+        .filter(property_id=OuterRef("property_id"))
+        .order_by("-date")
+        .values("date")[:1]
+    )
+
+    latest_rows = (
+        GoogleAnalyticsStats.objects
+        .annotate(_latest_date=Subquery(latest_date_subq))
+        .filter(date=Subquery(latest_date_subq))
+        .only(
+            "property_id", "property_name", "date",
+            "daily_users", "monthly_users",
+            "earliest_data_date",
+            "monthly_users_data",
+            "monthly_sessions_data",
+        )
+    )
+
+    # Collect available years (from monthly_users_data)
+    years_set = set()
+    for r in latest_rows:
+        for k in (r.monthly_users_data or {}).keys():
+            try:
+                years_set.add(int(k.split("-")[0]))
+            except Exception:
+                pass
+    years = sorted(years_set)
+
+    # ---- Sheet 1: Visits last 12 months (your existing meaning)
+    headers_12m_visits = ["property_id", "property_name", "latest_date"] + month_keys + ["daily_users", "monthly_users"]
+    rows_12m_visits = []
+    for r in latest_rows.order_by("property_name"):
+        mud = r.monthly_users_data or {}
+        rows_12m_visits.append(
+            [r.property_id, r.property_name, r.date.isoformat()]
+            + [int(mud.get(m, 0) or 0) for m in month_keys]
+            + [r.daily_users, r.monthly_users]
+        )
+
+    # ---- Sheet 2: Visits by year
+    headers_year_visits = ["property_id", "property_name", "latest_date"] + [str(y) for y in years]
+    rows_year_visits = []
+    for r in latest_rows.order_by("property_name"):
+        mud = r.monthly_users_data or {}
+        yearly = defaultdict(int)
+        for mk, val in mud.items():
+            try:
+                yearly[int(mk.split("-")[0])] += int(val or 0)
+            except Exception:
+                continue
+        rows_year_visits.append(
+            [r.property_id, r.property_name, r.date.isoformat()] + [yearly.get(y, 0) for y in years]
+        )
+
+    # ---- Sheet 3: Sessions last 12 months
+    headers_12m_sessions = ["property_id", "property_name", "latest_date"] + month_keys
+    rows_12m_sessions = []
+    for r in latest_rows.order_by("property_name"):
+        msd = r.monthly_sessions_data or {}
+        rows_12m_sessions.append(
+            [r.property_id, r.property_name, r.date.isoformat()]
+            + [int(msd.get(m, 0) or 0) for m in month_keys]
+        )
+
+    # ✅ NEW ---- Sheet 4: Active Users last 12 months
+    headers_12m_active_users = ["property_id", "property_name", "latest_date"] + month_keys
+    rows_12m_active_users = []
+    for r in latest_rows.order_by("property_name"):
+        mud = r.monthly_users_data or {}
+        rows_12m_active_users.append(
+            [r.property_id, r.property_name, r.date.isoformat()]
+            + [int(mud.get(m, 0) or 0) for m in month_keys]
+        )
+
+    # ---- Top 10 ranking (by total sessions)
+    ranked = []
+    for r in latest_rows:
+        msd = r.monthly_sessions_data or {}
+        series = [int(msd.get(m, 0) or 0) for m in month_keys]
+        ranked.append((sum(series), r, series))
+
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    top10 = ranked[:10]
+
+    # ---- Sheet 5: Top 10 sessions
+    headers_top10_sessions = ["rank", "property_id", "property_name"] + month_keys + ["total_12m"]
+    rows_top10_sessions = []
+    for idx, (total, r, series) in enumerate(top10, start=1):
+        rows_top10_sessions.append([idx, r.property_id, r.property_name] + series + [total])
+
+    # ---- Sheet 6: Top 10 growth %
+    headers_top10_growth = ["rank", "property_id", "property_name"] + month_keys
+    rows_top10_growth = []
+    for idx, (total, r, series) in enumerate(top10, start=1):
+        growth = _pct_change_series(series)
+        growth_out = ["" if g is None else g for g in growth]
+        rows_top10_growth.append([idx, r.property_id, r.property_name] + growth_out)
+
+    # ---- Build workbook
+    wb = Workbook()
+    wb.remove(wb.active)
+
+    _add_sheet(wb, "Visits 12 months", headers_12m_visits, rows_12m_visits)
+    _add_sheet(wb, "Visits by year", headers_year_visits, rows_year_visits)
+    _add_sheet(wb, "Sessions 12 months", headers_12m_sessions, rows_12m_sessions)
+    _add_sheet(wb, "Active users 12m", headers_12m_active_users, rows_12m_active_users)  # ✅ NEW
+    _add_sheet(wb, "Top10 Sessions 12m", headers_top10_sessions, rows_top10_sessions)
+    _add_sheet(wb, "Top10 Growth %", headers_top10_growth, rows_top10_growth)
+
+    filename = f"ga4_export_{today.isoformat()}.xlsx"
+    response = HttpResponse(
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    wb.save(response)
+    return response
