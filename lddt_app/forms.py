@@ -66,7 +66,7 @@ class WebsiteForm(forms.ModelForm):
             "ssl_certificate_action": "* SSL Certificate Action",
             "ga4_y_n": "GA4 Active?",
             "ga4_required": "GA4 Required?",
-            "url_access_scope": "Global or EdLan-only. This can be manually overridden.",
+            "url_access_scope": "Global, EdLan-only or EdLan + customer. This can be manually overridden.",
             "url_access_scope_manual": "Tick when the access scope has been manually overridden.",
         }
 
@@ -246,6 +246,12 @@ class WebsiteForm(forms.ModelForm):
         if "url_access_scope_manual" in self.fields:
             self.fields["url_access_scope_manual"].required = False
             self.fields["url_access_scope_manual"].label = "Manual Access Scope"
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("url_access_scope") == "EDLAN_CUSTOMER":
+            cleaned_data["url_access_scope_manual"] = True
+        return cleaned_data
 
 
 class VmForm(forms.ModelForm):
