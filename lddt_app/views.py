@@ -1,53 +1,40 @@
-from datetime import datetime
-from django.db.models import Q, Count
-from django.shortcuts import render,redirect
-from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse
-from .forms import *
-from .filters import WebsiteFilter, VmFilter, shortwebsiteFilter, shortvmFilter
-from .models import *
+# Python standard library
+
 from datetime import *
-from django.db.models import Max, Min
-from datetime import date, timedelta, datetime
+from collections import defaultdict
+from urllib.parse import urlsplit
 import calendar
+import json
+import os
+# Django
+from django.db.models import Q, Count, Max, Min, OuterRef, Subquery
+from django.shortcuts import render, redirect
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse, JsonResponse
 from django.core.cache import cache
-from django.utils import timezone  # ✅  correct import
-from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.core.management import call_command
+# Date utilities
 from dateutil.relativedelta import relativedelta
-from django.shortcuts import render
-from django.http import JsonResponse
-from collections import defaultdict
-import json
+# Google Analytics
 from google.analytics.data_v1beta import BetaAnalyticsDataClient
-from google.analytics.data_v1beta.types import RunReportRequest, RunRealtimeReportRequest, DateRange, Metric
-from google.oauth2 import service_account
-import os
-from google.analytics.data_v1beta import (
-    BetaAnalyticsDataClient,
+from google.analytics.data_v1beta.types import (
     RunReportRequest,
     RunRealtimeReportRequest,
     DateRange,
     Metric,
-    Dimension,  # ✅  ADDED
+    Dimension,
 )
-
-from django.core.cache import cache
-from django.shortcuts import render
-import json
-from dateutil.relativedelta import relativedelta
-
-from django.db.models import OuterRef, Subquery
-from django.shortcuts import render
-from django.utils import timezone
-
-from .models import GoogleAnalyticsStats
-from django.utils import timezone
-
+from google.oauth2 import service_account
+# Excel reporting
 from openpyxl import Workbook
-
-
+from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
+# Local application
+from .forms import *
+from .filters import WebsiteFilter, VmFilter, shortwebsiteFilter, shortvmFilter
+from .models import *
 import logging
 logger = logging.getLogger(__name__)
 
@@ -342,6 +329,592 @@ def export_websites_excel(request):
     response["Content-Disposition"] = 'attachment; filename="websites.xlsx"'
 
     wb.save(response)
+    return response
+
+@login_required
+def export_website_report(request):
+
+    # --------------------------------------------------
+    # REPORTING PERIOD
+    # Last 12 completed calendar months
+    # --------------------------------------------------
+
+    today = timezone.localdate()
+    current_month = today.replace(day=1)
+
+    report_months = [
+        (current_month - relativedelta(months=i)).strftime("%Y-%m")
+        for i in range(12, 0, -1)
+    ]
+
+    period_start = report_months[0]
+    period_end = report_months[-1]
+
+    # --------------------------------------------------
+    # NORMALISE WEBSITE URL
+    # --------------------------------------------------
+
+    def normalise_url(value):
+
+        if not value:
+            return ""
+
+        value = str(value).strip()
+
+        if "://" not in value:
+            value = "https://" + value
+
+        try:
+            parsed = urlsplit(value)
+
+            hostname = (parsed.hostname or "").lower()
+            path = parsed.path.rstrip("/")
+
+            port = parsed.port
+
+            if port and port not in (80, 443):
+                hostname = f"{hostname}:{port}"
+
+            return hostname + path
+
+        except ValueError:
+            return ""
+
+    # --------------------------------------------------
+    # CLEAN DATABASE VALUES
+    # --------------------------------------------------
+
+    def clean_value(value):
+
+        if value is None:
+            return ""
+
+        value = str(value).strip()
+
+        if value.lower() in [
+            "",
+            "-",
+            "-----",
+            "none",
+            "n/a",
+            "unknown",
+            "not recorded"
+        ]:
+            return ""
+
+        return value
+
+    # --------------------------------------------------
+    # SAFE EXCEL TEXT
+    # --------------------------------------------------
+
+    def safe_text(value):
+
+        value = str(value if value is not None else "")
+
+        if value.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
+
+        return value
+
+    # --------------------------------------------------
+    # LOAD WEBSITE RECORDS
+    # --------------------------------------------------
+
+    websites = list(
+        Website.objects.all().order_by("common_name")
+    )
+
+    # --------------------------------------------------
+    # LOAD GA4 RECORDS
+    # --------------------------------------------------
+
+    ga4_lookup = defaultdict(list)
+
+    for stat in GoogleAnalyticsStats.objects.all():
+
+        key = normalise_url(stat.property_name)
+
+        if key:
+            ga4_lookup[key].append(stat)
+
+    # --------------------------------------------------
+    # LOAD VM RECORDS
+    # --------------------------------------------------
+
+    vm_hostname_lookup = defaultdict(list)
+    vm_ip_lookup = defaultdict(list)
+
+    for vm in Vm.objects.all():
+
+        hostname = clean_value(vm.hostname).lower().rstrip(".")
+        ip_address = clean_value(vm.ip_address)
+
+        if hostname:
+            vm_hostname_lookup[hostname].append(vm)
+
+        if ip_address:
+            vm_ip_lookup[ip_address].append(vm)
+
+    # --------------------------------------------------
+    # CREATE EXCEL WORKBOOK
+    # --------------------------------------------------
+
+    wb = Workbook()
+
+    ws = wb.active
+    ws.title = "Website Report"
+
+    headers = [
+        "URL",
+        "Description",
+        "Average Monthly Views",
+        "Months of Data",
+        "Application",
+        "Server",
+        "Technology Stack",
+        "Vulnerabilities",
+        "GA4 Last Updated",
+        "GA4 Match Status",
+        "VM Match Status",
+    ]
+
+    ws.append(headers)
+
+    # --------------------------------------------------
+    # PROCESS EACH WEBSITE
+    # --------------------------------------------------
+
+    for website in websites:
+
+        website_url = clean_value(website.url)
+        description = clean_value(website.function)
+        application = clean_value(website.application)
+        server_name = clean_value(website.server)
+
+        vulnerability = clean_value(
+            website.vulnerability_checked
+        )
+
+        # ----------------------------------------------
+        # GA4 MATCHING
+        # ----------------------------------------------
+
+        average_views = "N/A"
+        months_of_data = 0
+        ga4_last_updated = "N/A"
+        ga4_match_status = "No matching GA4 property"
+
+        website_key = normalise_url(website_url)
+
+        ga4_matches = ga4_lookup.get(website_key, [])
+
+        if len(ga4_matches) > 1:
+
+            ga4_match_status = "Multiple matching GA4 properties"
+
+        elif len(ga4_matches) == 1:
+
+            ga4_stat = ga4_matches[0]
+
+            ga4_match_status = "Matched by property name"
+
+            monthly_data = ga4_stat.monthly_views_data or {}
+
+            valid_views = []
+
+            if ga4_stat.last_synced_at:
+
+                sync_date = ga4_stat.last_synced_at.date()
+
+                sync_month = sync_date.strftime("%Y-%m")
+
+                ga4_last_updated = sync_date.strftime(
+                    "%Y-%m-%d"
+                )
+
+                if isinstance(monthly_data, dict):
+
+                    for month in report_months:
+
+                        # Exclude potentially incomplete months
+                        if month >= sync_month:
+                            continue
+
+                        # Exclude months before GA4 collection
+                        if ga4_stat.earliest_data_date:
+
+                            earliest = ga4_stat.earliest_data_date
+
+                            earliest_month = earliest.strftime(
+                                "%Y-%m"
+                            )
+
+                            if month < earliest_month:
+                                continue
+
+                            if (
+                                month == earliest_month
+                                and earliest.day > 1
+                            ):
+                                continue
+
+                        if month not in monthly_data:
+                            continue
+
+                        views = monthly_data[month]
+
+                        try:
+
+                            if isinstance(views, bool):
+                                continue
+
+                            views = int(views)
+
+                            if views >= 0:
+                                valid_views.append(views)
+
+                        except (TypeError, ValueError, OverflowError):
+                            continue
+
+            months_of_data = len(valid_views)
+
+            if months_of_data:
+
+                average_views = round(
+                    sum(valid_views) / months_of_data
+                )
+
+                if months_of_data < 12:
+                    ga4_match_status += " - Partial data"
+
+            else:
+
+                ga4_match_status += " - No complete months"
+
+        # ----------------------------------------------
+        # VM MATCHING
+        # ----------------------------------------------
+
+        matched_vm = None
+        vm_match_status = "No matching VM"
+
+        server = server_name.lower().rstrip(".")
+
+        vm_ip = clean_value(
+            website.vm_ip_address
+        )
+
+        hostname_matches = vm_hostname_lookup.get(
+            server, []
+        )
+
+        ip_matches = vm_ip_lookup.get(
+            vm_ip, []
+        )
+
+        if len(hostname_matches) == 1:
+
+            candidate = hostname_matches[0]
+
+            if ip_matches and candidate not in ip_matches:
+
+                vm_match_status = "Hostname/IP conflict"
+
+            else:
+
+                matched_vm = candidate
+                vm_match_status = "Matched by hostname"
+
+        elif len(hostname_matches) > 1:
+
+            vm_match_status = "Multiple hostname matches"
+
+        elif len(ip_matches) == 1:
+
+            matched_vm = ip_matches[0]
+            vm_match_status = "Matched by IP address"
+
+        elif len(ip_matches) > 1:
+
+            vm_match_status = "Multiple IP address matches"
+
+        # ----------------------------------------------
+        # TECHNOLOGY STACK
+        # ----------------------------------------------
+
+        technology_stack = []
+
+        if application:
+            technology_stack.append(
+                f"Application: {application}"
+            )
+
+        if matched_vm:
+
+            technology_fields = [
+                ("VM application", matched_vm.application),
+                ("OS", matched_vm.os_centos_assumed),
+                ("Apache", matched_vm.httpd),
+                ("Recorded OS / NGINX field", matched_vm.nginx),
+                ("Database", matched_vm.db),
+                ("PHP", matched_vm.php),
+                ("Java", matched_vm.java),
+                ("Python", matched_vm.python),
+                ("Tomcat", matched_vm.tomcat),
+                ("NPM", matched_vm.npm),
+            ]
+
+            for label, value in technology_fields:
+
+                value = clean_value(value)
+
+                if value:
+                    technology_stack.append(
+                        f"{label}: {value}"
+                    )
+
+        technology_stack_text = (
+            "\n".join(technology_stack)
+            if technology_stack
+            else "Not recorded"
+        )
+
+        # ----------------------------------------------
+        # ADD WEBSITE ROW
+        # ----------------------------------------------
+
+        ws.append([
+            safe_text(website_url or "N/A"),
+            safe_text(description or "Not recorded"),
+            average_views,
+            months_of_data,
+            safe_text(application or "Not recorded"),
+            safe_text(server_name or "Not recorded"),
+            safe_text(technology_stack_text),
+            safe_text(vulnerability or "Not recorded"),
+            ga4_last_updated,
+            ga4_match_status,
+            vm_match_status,
+        ])
+
+        # Clickable website URL
+
+        url_cell = ws.cell(
+            row=ws.max_row,
+            column=1
+        )
+
+        if website_url.lower().startswith(
+            ("https://", "http://")
+        ):
+            url_cell.hyperlink = website_url
+
+            url_cell.font = Font(
+                color="0563C1",
+                underline="single"
+            )
+
+    # --------------------------------------------------
+    # FORMAT HEADER
+    # --------------------------------------------------
+
+    header_fill = PatternFill(
+        fill_type="solid",
+        fgColor="563D7C"
+    )
+
+    for cell in ws[1]:
+
+        cell.fill = header_fill
+
+        cell.font = Font(
+            bold=True,
+            color="FFFFFF"
+        )
+
+        cell.alignment = Alignment(
+            horizontal="center",
+            vertical="center",
+            wrap_text=True
+        )
+
+    ws.row_dimensions[1].height = 30
+
+    # --------------------------------------------------
+    # FORMAT DATA ROWS
+    # --------------------------------------------------
+
+    alternate_fill = PatternFill(
+        fill_type="solid",
+        fgColor="F2F2F7"
+    )
+
+    for row in ws.iter_rows(min_row=2):
+
+        for cell in row:
+
+            cell.alignment = Alignment(
+                vertical="top",
+                wrap_text=True
+            )
+
+            if cell.row % 2 == 0:
+                cell.fill = alternate_fill
+
+        row[2].number_format = "#,##0"
+
+        row[2].alignment = Alignment(
+            horizontal="right",
+            vertical="top"
+        )
+
+        row[3].alignment = Alignment(
+            horizontal="center",
+            vertical="top"
+        )
+
+    # --------------------------------------------------
+    # COLUMN WIDTHS
+    # --------------------------------------------------
+
+    column_widths = {
+        1: 55,   # URL
+        2: 60,   # Description
+        3: 22,   # Average Monthly Views
+        4: 16,   # Months of Data
+        5: 25,   # Application
+        6: 45,   # Server
+        7: 50,   # Technology Stack
+        8: 45,   # Vulnerabilities
+        9: 20,   # GA4 Last Updated
+        10: 42,  # GA4 Match Status
+        11: 30,  # VM Match Status
+    }
+
+    for column, width in column_widths.items():
+
+        ws.column_dimensions[
+            get_column_letter(column)
+        ].width = width
+
+    ws.freeze_panes = "B2"
+    ws.auto_filter.ref = ws.dimensions
+
+    # --------------------------------------------------
+    # REPORT INFORMATION SHEET
+    # --------------------------------------------------
+
+    info = wb.create_sheet("Report Information")
+
+    information = [
+        [
+            "Report",
+            "Digital Library Website Report"
+        ],
+        [
+            "Generated",
+            today.strftime("%Y-%m-%d")
+        ],
+        [
+            "Reporting period start",
+            period_start
+        ],
+        [
+            "Reporting period end",
+            period_end
+        ],
+        [
+            "Total website records",
+            len(websites)
+        ],
+        [
+            "Average Monthly Views",
+            "Average of available complete calendar months "
+            "within the reporting period."
+        ],
+        [
+            "Missing months",
+            "Excluded from the average, not treated as zero."
+        ],
+        [
+            "Months of Data",
+            "Number of monthly values used in the calculation."
+        ],
+        [
+            "GA4 matching",
+            "Exact normalised URL and GA4 property name match. "
+            "Property-level statistics may include other URLs. "
+            "Figures should not be summed across websites "
+            "without checking property coverage."
+        ],
+        [
+            "Server",
+            "Server hostname recorded against the website "
+            "in the Tracking App database."
+        ],
+        [
+            "Technology Stack",
+            "Existing website and VM information. "
+            "VM information may describe shared infrastructure."
+        ],
+        [
+            "Vulnerabilities",
+            "Existing recorded vulnerability information. "
+            "Not a new vulnerability assessment."
+        ],
+        [
+            "Missing information",
+            "N/A or Not recorded does not indicate zero usage "
+            "or absence of vulnerabilities."
+        ],
+        [
+            "Website scope",
+            "All website records, including inactive or "
+            "decommissioned records where present."
+        ],
+    ]
+
+    for item in information:
+        info.append(item)
+
+    info.column_dimensions["A"].width = 32
+    info.column_dimensions["B"].width = 110
+
+    for row in info.iter_rows():
+
+        row[0].font = Font(bold=True)
+
+        for cell in row:
+
+            cell.alignment = Alignment(
+                vertical="top",
+                wrap_text=True
+            )
+
+        info.row_dimensions[row[0].row].height = 32
+
+    # --------------------------------------------------
+    # RETURN EXCEL FILE
+    # --------------------------------------------------
+
+    filename = (
+        f"website_report_{today.strftime('%Y-%m-%d')}.xlsx"
+    )
+
+    response = HttpResponse(
+        content_type=(
+            "application/vnd.openxmlformats-officedocument"
+            ".spreadsheetml.sheet"
+        )
+    )
+
+    response["Content-Disposition"] = (
+        f'attachment; filename="{filename}"'
+    )
+
+    wb.save(response)
+
     return response
 
 
