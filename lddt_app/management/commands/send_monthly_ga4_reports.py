@@ -622,7 +622,7 @@ class Command(BaseCommand):
             "Ianthe.Sutherland@ed.ac.uk",
             "Rebecca.Hirsch@ed.ac.uk",
             "Scott.Renton@ed.ac.uk",
-            # "lac-servers@mlist.is.ed.ac.uk",
+            # "lac-servers@mliokst.is.ed.ac.uk",
         ]
 
         cmd = [

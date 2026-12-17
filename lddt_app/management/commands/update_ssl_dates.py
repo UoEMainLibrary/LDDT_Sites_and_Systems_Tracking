@@ -1,4 +1,4 @@
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from lddt_app.models import Website
@@ -146,60 +146,77 @@ class Command(BaseCommand):
             obj.last_error = str(e)
             self.stdout.write(f" ✖ HTTP check ERROR: {e}")
 
-    def handle(self, *args, **kwargs):
-        websites = Website.objects.all()
-        count = websites.count()
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--website-id",
+            type=int,
+            help="Run the checks for a single website using its database ID.",
+        )
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--website-id",
+            type=int,
+            help="Run the checks for a single website using its database ID.",
+        )
+
+    def handle(self, *args, **kwargs):
+        website_id = kwargs.get("website_id")
+        # --------------------------------------------------
+        # SELECT WEBSITES
+        # --------------------------------------------------
+        if website_id is not None:
+            websites = Website.objects.filter(pk=website_id)
+            if not websites.exists():
+                raise CommandError(
+                    f"Website with ID {website_id} does not exist."
+                )
+            self.stdout.write(
+                f"Running checks for website ID: {website_id}"
+            )
+        else:
+            websites = Website.objects.all()
+        count = websites.count()
         for current, obj in enumerate(websites, start=1):
             self.stdout.write("")
             self.stdout.write("=" * 60)
             self.stdout.write(f"[{current}/{count}] Processing: {obj.common_name}")
             self.stdout.write("=" * 60)
-
             # --------------------------------------------------
             # SSL EXPIRY
             # --------------------------------------------------
             try:
                 expiration = obj.ssl_expiration
-
                 if expiration:
                     obj.ssl_expiry_date_new = expiration
                     self.stdout.write(f" ✔ SSL expiry: {expiration}")
                 else:
                     self.stdout.write(" ✖ No SSL expiration data")
-
             except Exception as e:
                 self.stdout.write(f" ✖ SSL expiration lookup failed: {e}")
-
             # --------------------------------------------------
             # HTTP / HTTPS STATUS CHECK
             # --------------------------------------------------
             self.update_http_status(obj)
-
             # --------------------------------------------------
             # HOSTNAME
             # --------------------------------------------------
             hostname = self.get_hostname(obj.url)
-
             if not hostname:
                 self.stdout.write(" ✖ Could not determine hostname")
                 obj.save()
                 self.stdout.write("-" * 60)
                 continue
-
             self.stdout.write(f" ✔ Hostname: {hostname}")
-
             # --------------------------------------------------
             # IP ADDRESS
             # --------------------------------------------------
             ip_address = self.get_ip_address(hostname)
-
             if ip_address:
                 obj.url_ip = ip_address
                 self.stdout.write(f" ✔ IP address: {ip_address}")
             else:
                 self.stdout.write(" ✖ No IP address found")
-
             # --------------------------------------------------
             # URL ACCESS SCOPE
             # --------------------------------------------------
@@ -207,57 +224,62 @@ class Command(BaseCommand):
                 auto_scope = self.get_access_scope_from_ip(ip_address)
             else:
                 auto_scope = None
-
-            if auto_scope:
-
+            # EdLan + customer must always be manually controlled
+            if obj.url_access_scope == "EDLAN_CUSTOMER":
+                obj.url_access_scope_manual = True
+                self.stdout.write(
+                    f" ✔ Customer access scope preserved: "
+                    f"{obj.get_url_access_scope_display()}"
+                )
+            # Respect existing manual override
+            elif obj.url_access_scope_manual:
+                self.stdout.write(
+                    f" ✔ Manual URL access scope preserved: "
+                    f"{obj.get_url_access_scope_display()}"
+                )
+            # Process automatic access detection
+            elif auto_scope:
                 if obj.url_access_scope in [None, ""]:
                     obj.url_access_scope = auto_scope
                     obj.url_access_scope_manual = False
-
                     self.stdout.write(
-                        f" ✔ URL access scope set automatically: {obj.get_url_access_scope_display()}"
+                        f" ✔ URL access scope set automatically: "
+                        f"{obj.get_url_access_scope_display()}"
                     )
-
                 elif obj.url_access_scope != auto_scope:
                     obj.url_access_scope_manual = True
-
                     self.stdout.write(
-                        f" ✔ URL access scope kept manually: {obj.get_url_access_scope_display()}"
+                        f" ✔ Existing URL access scope preserved: "
+                        f"{obj.get_url_access_scope_display()} "
+                        f"(automatic detection: {auto_scope})"
                     )
-
                 else:
-                    obj.url_access_scope_manual = False
-
                     self.stdout.write(
-                        f" ✔ URL access scope confirmed automatic: {obj.get_url_access_scope_display()}"
+                        f" ✔ URL access scope confirmed automatic: "
+                        f"{obj.get_url_access_scope_display()}"
                     )
-
             else:
                 self.stdout.write(
                     " ✖ Could not determine automatic URL access scope"
                 )
-
             # --------------------------------------------------
             # SSL PROVIDER
             # --------------------------------------------------
             provider = self.get_ssl_provider(hostname)
-
             if provider:
                 obj.ssl_certificate_provider = provider
                 self.stdout.write(f" ✔ SSL provider: {provider}")
             else:
                 self.stdout.write(" ✖ No SSL provider found")
-
             # --------------------------------------------------
             # SAVE
             # --------------------------------------------------
             obj.save()
-
             self.stdout.write("-" * 60)
-
         self.stdout.write("")
         self.stdout.write(
             self.style.SUCCESS(
-                "Finished updating SSL expiry dates, IP addresses, SSL providers, URL access scopes and HTTP statuses."
+                "Finished updating SSL expiry dates, IP addresses, "
+                "SSL providers, URL access scopes and HTTP statuses."
             )
         )

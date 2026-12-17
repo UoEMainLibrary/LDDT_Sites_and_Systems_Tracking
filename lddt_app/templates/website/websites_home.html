@@ -90,45 +90,71 @@
 }
 
 #sslTable th:nth-child(1),
+
 #sslTable td:nth-child(1) {
-    width: 10%;
+
+    width: 8%;
+
 }
 
 #sslTable th:nth-child(2),
+
 #sslTable td:nth-child(2) {
-    width: 14%;
+
+    width: 13%;
+
 }
 
 #sslTable th:nth-child(3),
+
 #sslTable td:nth-child(3) {
-    width: 24%;
+
+    width: 23%;
+
 }
 
 #sslTable th:nth-child(4),
+
 #sslTable td:nth-child(4) {
-    width: 12%;
+
+    width: 11%;
+
 }
 
 #sslTable th:nth-child(5),
+
 #sslTable td:nth-child(5) {
+
     width: 12%;
+
     text-align: center;
+
 }
 
 #sslTable th:nth-child(6),
+
 #sslTable td:nth-child(6) {
-    width: 12%;
+
+    width: 13%;
+
 }
 
 #sslTable th:nth-child(7),
+
 #sslTable td:nth-child(7) {
-    width: 6%;
+
+    width: 11%;
+
     text-align: center;
+
 }
 
 #sslTable th:nth-child(8),
+
 #sslTable td:nth-child(8) {
-    width: 10%;
+
+    width: 9%;
+
 }
 
 .table thead th {
@@ -269,9 +295,11 @@
     display: inline-block;
 }
 
-.lb-cell {
+.application-cell {
     text-align: center;
-    font-size: 0.95rem;
+    vertical-align: middle;
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
 }
 
 .action-buttons {
@@ -340,6 +368,10 @@
 
                         <a href="{% url 'export_websites_excel' %}" class="btn btn-outline-success btn-sm">
                             <i class="fa fa-file-excel"></i> Export Excel
+                        </a>
+
+                        <a href="{% url 'export_website_report' %}" class="btn btn-outline-success btn-sm" title="Download the detailed report for all websites">
+                            <i class="fa fa-file-excel"></i> Export Website Report
                         </a>
                     </div>
 
@@ -612,7 +644,7 @@
                     </th>
 
                     <th class="text-center">
-                        <div class="th-title">LB</div>
+                        <div class="th-title">Application</div>
 
                         <div class="sort-controls sort-controls-center">
                             <button
@@ -806,69 +838,37 @@
                         </td>
 
                         <td class="scope-cell">
-
                             {% if website.url_access_scope == "GLOBAL" %}
-
-                                {% if website.url_access_scope_manual %}
-
-                                    <span class="badge bg-warning text-dark">
-                                        Global-manual
-                                    </span>
-
-                                {% else %}
-
-                                    <span class="badge bg-success">
-                                        Global
-                                    </span>
-
-                                {% endif %}
-
-                            {% elif website.url_access_scope == "EDLAN_ONLY" %}
-
-                                {% if website.url_access_scope_manual %}
-
-                                    <span class="badge bg-warning text-dark">
-                                        EdLan-only-manual
-                                    </span>
-
-                                {% else %}
-
-                                    <span class="badge bg-primary">
-                                        EdLan-only
-                                    </span>
-
-                                {% endif %}
-
+                            {% if website.url_access_scope_manual %}
+                            <span class="badge bg-warning text-dark">Global-manual</span>
                             {% else %}
-
-                                <span class="text-muted small-text-cell">
-                                    N/A
-                                </span>
-
+                            <span class="badge bg-success">Global</span>
                             {% endif %}
-
+                            {% elif website.url_access_scope == "EDLAN_ONLY" %}
+                            {% if website.url_access_scope_manual %}
+                            <span class="badge bg-warning text-dark">EdLan-only-manual</span>
+                            {% else %}
+                            <span class="badge bg-primary">EdLan-only</span>
+                            {% endif %}
+                            {% elif website.url_access_scope == "EDLAN_CUSTOMER" %}
+                            <span class="badge" style="background-color: #6f42c1; color: white;">
+                                EdLan + customer
+                            </span>
+                            {% else %}
+                            <span class="text-muted small-text-cell">N/A</span>
+                            {% endif %}
                         </td>
 
                         <td class="small-text-cell">
                             {{ website.server }}
                         </td>
 
-                        <td class="lb-cell">
-
-                            {% if website.load_balancer|lower == "yes" %}
-
-                                ✔️
-
-                            {% elif website.load_balancer|lower == "no" %}
-
-                                ❌
-
+                        <td class="application-cell">
+                            {% if website.application %}
+                            {{ website.application }}
                             {% else %}
-
-                                ?
-
+                            <span class="text-muted">N/A</span>
                             {% endif %}
-
                         </td>
 
                         <td class="provider-cell small-text-cell">
