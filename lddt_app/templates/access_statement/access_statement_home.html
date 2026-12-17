@@ -79,6 +79,7 @@
     #myTable .status-red { background: #fbe1e4; color: #922333; }
     #myTable .missing-value { color: #68616b; font-size: .74rem; }
     #myTable .date-note { display: block; margin-top: 3px; font-size: .72rem; }
+    #myTable .date-good { color: #145b35; font-weight: 600; }
     #myTable .date-past { color: #922333; font-weight: 600; }
     #myTable .date-soon { color: #755000; font-weight: 600; }
     </style>
@@ -310,6 +311,14 @@
             // Compare calendar dates, avoiding daylight-saving offsets.
             const now = new Date();
             const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            // Calendar-month anniversaries, clamped to the last day of the month.
+            function addMonths(date, months) {
+                const original = new Date(date);
+                const year = original.getUTCFullYear();
+                const month = original.getUTCMonth() + months;
+                const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+                return Date.UTC(year, month, Math.min(original.getUTCDate(), lastDay));
+            }
             document.querySelectorAll('#myTable time[data-date-kind]').forEach(time => {
                 const date = Date.parse(time.dateTime + 'T00:00:00Z');
                 if (!Number.isFinite(date)) return;
@@ -319,13 +328,23 @@
                 const kind = time.dataset.dateKind;
                 if (kind === 'history') {
                     note.textContent = days < 0 ? amount + ' ago' : days === 0 ? 'Today' : 'In ' + amount;
+                    if (days > 0) {
+                        // Future historical dates are unusual; flag for review.
+                        note.classList.add('date-soon');
+                    } else if (today >= addMonths(date, 12)) {
+                        note.classList.add('date-past');
+                    } else if (today >= addMonths(date, 11)) {
+                        note.classList.add('date-soon');
+                    } else {
+                        note.classList.add('date-good');
+                    }
                 } else if (days < 0) {
                     note.textContent = kind === 'expiry' ? 'Expiry passed ' + amount + ' ago' : 'Target passed ' + amount + ' ago';
                     // A passed date does not establish that work is outstanding.
                     note.classList.add('date-past');
                 } else {
                     note.textContent = days === 0 ? 'Due today' : 'Due in ' + amount;
-                    if (days <= 30) note.classList.add('date-soon');
+                    note.classList.add(days <= 30 ? 'date-soon' : 'date-good');
                 }
             });
 
