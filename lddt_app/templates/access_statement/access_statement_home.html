@@ -5,7 +5,6 @@
     <title>Accessibility Statement</title>
 
     {% load static %}
-    <link rel="stylesheet" href="{% static '/statements_css/table_style.css' %}" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css" />
     <link
         rel="stylesheet"
@@ -13,148 +12,77 @@
         integrity="sha384-MCw98/SFnGE8fJT3GXwEOngsV7Zt27NXFoaoApmYm81iuXoPkFOJwJ8ERdknLPMO"
         crossorigin="anonymous"
     />
-    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
-    <link rel="stylesheet" href="{% static '/statements_css/statement_top_menu.css' %}" />
-    <link rel="stylesheet" href="/websites/device.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
 
     <style>
-    /* Body remains dark to keep header/nav consistent */
-    body {
-        background-color: #2c3240;
-        color: #e1e1e1;
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        margin: 0;
-        padding: 0;
-    }
+    body { background: #f5f5f7; color: #29252a; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; }
+    header nav.navbar { background: #690051; padding: 12px 20px; }
+    #logo h1 { margin: 0; font-weight: 700; font-size: 1.45rem; color: white; }
+    #logo small { color: #f4e5ef; font-size: .85rem; }
+    .navbar .nav-link { border: 1px solid rgba(255,255,255,.65); border-radius: 6px; margin: 3px; padding: 6px 12px !important; }
+    .navbar .nav-link:hover, .navbar .nav-link:focus { background: #fff; color: #690051 !important; }
+    main.container { max-width: 100%; padding: 0 16px; }
+    .search-panel { background: white; border: 1px solid #ddd; border-radius: 10px; padding: 12px; }
+    .table-responsive { background: white; border: 1px solid #ddd; border-radius: 10px; max-height: calc(100vh - 205px); overflow: auto; }
+    #myTable { width: 100%; table-layout: fixed; margin: 0; font-size: .85rem; color: #29252a; border-collapse: separate; border-spacing: 0; }
+    #myTable thead th { position: sticky; top: 0; z-index: 2; background: #690051; color: white; vertical-align: middle; padding: 9px 7px; font-size: .82rem; overflow-wrap: anywhere; border-color: #8c4279; }
+    #myTable th:nth-child(1) { width: 25%; }
+    #myTable th:nth-child(2) { width: 14%; }
+    #myTable th:nth-child(3) { width: 9%; }
+    #myTable th:nth-child(4), #myTable th:nth-child(5) { width: 10%; }
+    #myTable th:nth-child(n+6) { width: 8%; }
+    #myTable thead input { display: block; width: 100%; min-width: 0; margin-top: 5px; padding: 4px 6px; border: 1px solid #ddd; border-radius: 5px; font-size: .75rem; color: #29252a; }
+    #myTable tbody th, #myTable tbody td { padding: 8px 7px; vertical-align: middle; font-size: .8rem; overflow-wrap: anywhere; }
+    #myTable tbody th { font-weight: 600; }
+    #myTable tbody tr:nth-child(even) { background: #f7f5f7; }
+    #myTable tbody tr:hover, #myTable tbody tr:focus { background: #f5e8f1; cursor: pointer; }
+    #myTable tr[data-href]:focus { outline: 2px solid #690051; outline-offset: -2px; }
+    .sortable { cursor: pointer; }
+    .sort-icon { font-size: .7rem; color: #eee; }
+    .sorted-asc .sort-icon, .sorted-desc .sort-icon { color: #ffe09a; }
+    @media (max-width: 900px) { #myTable { min-width: 850px; } .table-responsive { max-height: 70vh; } }
 
-    header nav.navbar {
-        background-color: #041e42;
+    /* Modern, separated record rows */
+    .table-responsive { background: #f5f5f7; border: 0; }
+    #myTable { border: 0; border-spacing: 0 6px; }
+    #myTable thead th { border: 0; }
+    #myTable thead th:first-child { border-radius: 9px 0 0 9px; }
+    #myTable thead th:last-child { border-radius: 0 9px 9px 0; }
+    #myTable tbody tr, #myTable tbody tr:nth-child(even) { background: transparent; }
+    #myTable tbody th, #myTable tbody td {
+        background: #fff;
+        border: 0;
+        border-top: 1px solid #e3dfe5;
+        border-bottom: 1px solid #e3dfe5;
+        padding: 11px 9px;
+        transition: background-color .15s ease;
     }
+    #myTable tbody th:first-child {
+        border-left: 3px solid #c6a4bd;
+        border-radius: 8px 0 0 8px;
+        color: #4e1742;
+        padding-left: 12px;
+    }
+    #myTable tbody td:last-child {
+        border-right: 1px solid #e3dfe5;
+        border-radius: 0 8px 8px 0;
+    }
+    #myTable tbody tr:hover > *, #myTable tbody tr:focus > * { background: #f5e8f1; }
+    #myTable tbody tr:hover > th:first-child, #myTable tbody tr:focus > th:first-child { border-left-color: #690051; }
+    #myTable tbody small { color: #68616b; font-size: .72rem; }
 
-    #logo h1 {
-        margin: 0;
-        font-weight: 700;
-        font-size: 1.6rem;
-        color: #e1e1e1;
-    }
-    #logo small {
-        color: #b0b0b0;
-        font-size: 0.85rem;
-    }
-
-    /* Table container with white background */
-    .table-responsive {
-        background-color: #fff; /* white background for table */
-        padding: 1rem;
-        border-radius: 8px;
-        box-shadow: 0 0 15px rgba(0,0,0,0.1);
-        margin: 0 -15px;
-    }
-
-    main.container {
-        max-width: 100% !important;
-        padding-left: 15px;
-        padding-right: 15px;
-    }
-
-    table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 0.85rem;
-        color: #2e2e2e; /* dark text for readability */
-    }
-
-    thead th {
-        position: sticky;
-        top: 0;
-        background-color: #041e42;
-        color: #ffffff;
-        z-index: 10;
-        vertical-align: bottom;
-        padding: 0.65rem 0.75rem;
-        border-bottom: 2px solid #0a2e67;
-        font-size: 0.9rem;
-    }
-
-    thead th.sortable {
-        cursor: pointer;
-        user-select: none;
-        white-space: nowrap;
-    }
-
-    thead th .sort-icon {
-        font-size: 0.7rem;
-        margin-left: 6px;
-        color: #ccc;
-        user-select: none;
-    }
-
-    thead th.sorted-asc .sort-icon {
-        color: #5599ff;
-    }
-    thead th.sorted-desc .sort-icon {
-        color: #5599ff;
-    }
-
-    thead input {
-        font-size: 0.8rem;
-        width: 100%;
-        max-width: 140px;
-        padding: 0.25rem 0.4rem;
-        border-radius: 4px;
-        border: 1px solid #ccc;
-        background-color: #fafafa;
-        color: #333;
-    }
-    thead input::placeholder {
-        color: #999;
-    }
-    thead input:focus {
-        outline: none;
-        border-color: #5599ff;
-        box-shadow: 0 0 5px #5599ff;
-        background-color: #fff;
-        color: #000;
-    }
-
-    tbody tr {
-        border-bottom: 1px solid #ddd;
-        transition: background-color 0.3s ease;
-    }
-    tbody tr:nth-child(even) {
-        background-color: #f9f9f9;
-    }
-    tbody tr:hover,
-    tbody tr:focus {
-        background-color: #d9e4ff;
-        color: #000;
-        cursor: pointer;
-    }
-
-    tbody th,
-    tbody td {
-        padding: 0.5rem 0.65rem;
-        vertical-align: middle;
-        color: #2e2e2e; /* darker text */
-        font-size: 0.8rem;
-    }
-
-    tbody th {
-        font-weight: 600;
-    }
-
-    .text-center {
-        text-align: center !important;
-    }
-
-    tr[data-href] {
-        outline: none;
-    }
-    tr[data-href]:focus {
-        outline: 2px solid #5599ff;
-        outline-offset: -2px;
-    }
-</style>
+    #myTable .status-badge { display: inline-block; border-radius: 20px; padding: 4px 9px; font-size: .72rem; font-weight: 700; line-height: 1.3; }
+    #myTable .status-neutral { background: #ece9ee; color: #514b55; }
+    #myTable .status-green { background: #d9f2e4; color: #145b35; }
+    #myTable .status-blue { background: #e0edff; color: #174b85; }
+    #myTable .status-amber { background: #fff0c9; color: #755000; }
+    #myTable .status-red { background: #fbe1e4; color: #922333; }
+    #myTable .missing-value { color: #68616b; font-size: .74rem; }
+    #myTable .date-note { display: block; margin-top: 3px; font-size: .72rem; }
+    #myTable .date-good { color: #145b35; font-weight: 600; }
+    #myTable .date-past { color: #922333; font-weight: 600; }
+    #myTable .date-soon { color: #755000; font-weight: 600; }
+    </style>
 
     <script>
         function animate(el) {
@@ -169,11 +97,11 @@
 <body>
     <header>
         <nav class="navbar navbar-expand-lg navbar-dark">
-            <div class="container">
-                <a class="navbar-brand d-flex align-items-center" href="#" onclick="animate(this)">
+            <div class="container-fluid">
+                <a class="navbar-brand d-flex align-items-center" href="{% url 'access_statement_home' %}">
                     <div id="logo" class="mr-3">
                         <h1 class="mb-0">Accessibility Testing</h1>
-                        <small>Total service: {{ access_statements_all_count }}</small>
+                        <small>Total services: {{ access_statements_all_count }}</small>
                     </div>
                 </a>
                 <button
@@ -204,9 +132,9 @@
         </nav>
     </header>
 
-    <main class="container my-4">
+    <main class="container my-3">
 
-        <div class="mb-3">
+        <div class="mb-3 search-panel">
             <input
                 type="text"
                 id="globalSearchInput"
@@ -295,66 +223,58 @@
                         aria-label="Details for {{ access_statement.site }}"
                     >
                         <th scope="row">{{ access_statement.site }}</th>
-                        <td>{{ access_statement.wa_statement_tasked_to_last }}</td>
+                        <td class="assignment-value">{{ access_statement.wa_statement_tasked_to_last|default_if_none:"Unassigned" }}</td>
 
                         <td class="text-center">
-                            {% if not access_statement.testing_date %}
-                            &times;
+                            {% if access_statement.testing_date %}
+                            <time datetime="{{ access_statement.testing_date|date:'Y-m-d' }}" data-date-kind="history">{{ access_statement.testing_date|date:"Y-m-d" }}</time>
+                            <small class="date-note"></small>
                             {% else %}
-                            {{ access_statement.testing_date|date:"Y-m-d" }}<br />
-                            <small>{{ access_statement.testing_date|timeuntil }}</small>
+                            <span class="missing-value">Not recorded</span>
                             {% endif %}
                         </td>
 
                         <td class="text-center">
-                            {% if access_statement.testing_status_r == Empty %}
-                            &times;
+                            <span class="status-badge status-neutral">{{ access_statement.testing_status_r|default_if_none:"Not recorded" }}</span>
+                        </td>
+
+                        <td class="text-center">
+                            <span class="status-badge status-neutral">{{ access_statement.access_statement_status_r|default_if_none:"Not recorded" }}</span>
+                        </td>
+
+                        <td class="text-center">
+                            {% if access_statement.expiry_date %}
+                            <time datetime="{{ access_statement.expiry_date|date:'Y-m-d' }}" data-date-kind="expiry">{{ access_statement.expiry_date|date:"Y-m-d" }}</time>
+                            <small class="date-note"></small>
                             {% else %}
-                            {{ access_statement.testing_status_r }}
+                            <span class="missing-value">Not recorded</span>
                             {% endif %}
                         </td>
 
                         <td class="text-center">
-                            {% if access_statement.access_statement_status_r == Empty %}
-                            &times;
+                            {% if access_statement.statement_status_date %}
+                            <time datetime="{{ access_statement.statement_status_date|date:'Y-m-d' }}" data-date-kind="history">{{ access_statement.statement_status_date|date:"Y-m-d" }}</time>
+                            <small class="date-note"></small>
                             {% else %}
-                            {{ access_statement.access_statement_status_r }}
+                            <span class="missing-value">Not recorded</span>
                             {% endif %}
                         </td>
 
                         <td class="text-center">
-                            {% if not access_statement.expiry_date %}
-                            &times;
+                            {% if access_statement.issues_target_date %}
+                            <time datetime="{{ access_statement.issues_target_date|date:'Y-m-d' }}" data-date-kind="target">{{ access_statement.issues_target_date|date:"Y-m-d" }}</time>
+                            <small class="date-note"></small>
                             {% else %}
-                            {{ access_statement.expiry_date|date:"Y-m-d" }}<br />
-                            <small>{{ access_statement.expiry_date|timeuntil }}</small>
+                            <span class="missing-value">Not recorded</span>
                             {% endif %}
                         </td>
 
                         <td class="text-center">
-                            {% if not access_statement.statement_status_date %}
-                            &times;
+                            {% if access_statement.re_test_date %}
+                            <time datetime="{{ access_statement.re_test_date|date:'Y-m-d' }}" data-date-kind="target">{{ access_statement.re_test_date|date:"Y-m-d" }}</time>
+                            <small class="date-note"></small>
                             {% else %}
-                            {{ access_statement.statement_status_date|date:"Y-m-d" }}<br />
-                            <small>{{ access_statement.statement_status_date|timeuntil }}</small>
-                            {% endif %}
-                        </td>
-
-                        <td class="text-center">
-                            {% if not access_statement.issues_target_date %}
-                            &times;
-                            {% else %}
-                            {{ access_statement.issues_target_date|date:"Y-m-d" }}<br />
-                            <small>{{ access_statement.issues_target_date|timeuntil }}</small>
-                            {% endif %}
-                        </td>
-
-                        <td class="text-center">
-                            {% if not access_statement.re_test_date %}
-                            &times;
-                            {% else %}
-                            {{ access_statement.re_test_date|date:"Y-m-d" }}<br />
-                            <small>{{ access_statement.re_test_date|timeuntil }}</small>
+                            <span class="missing-value">Not recorded</span>
                             {% endif %}
                         </td>
                     </tr>
@@ -372,6 +292,62 @@
 
         // Enable row click navigation
         document.addEventListener("DOMContentLoaded", () => {
+            // Use recorded status labels; unfamiliar values remain neutral.
+            const statusColors = {
+                'PUBLISHED': 'green', 'REPORT FINALIZED': 'green',
+                'FINALIZED': 'blue', 'IN PROGRESS': 'blue',
+                'AWAITING ACTION': 'amber', 'NOT STARTED': 'red'
+            };
+            const missing = new Set(['', 'NONE', 'EMPTY', 'N/A', 'NOT RECORDED', '-', '×']);
+            document.querySelectorAll('#myTable .status-badge').forEach(badge => {
+                const key = badge.textContent.trim().toUpperCase();
+                if (missing.has(key)) badge.textContent = 'Not recorded';
+                const color = Object.prototype.hasOwnProperty.call(statusColors, key) ? statusColors[key] : 'neutral';
+                badge.classList.replace('status-neutral', 'status-' + color);
+            });
+            document.querySelectorAll('#myTable .assignment-value').forEach(cell => {
+                if (missing.has(cell.textContent.trim().toUpperCase())) cell.textContent = 'Unassigned';
+            });
+            // Compare calendar dates, avoiding daylight-saving offsets.
+            const now = new Date();
+            const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            // Calendar-month anniversaries, clamped to the last day of the month.
+            function addMonths(date, months) {
+                const original = new Date(date);
+                const year = original.getUTCFullYear();
+                const month = original.getUTCMonth() + months;
+                const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+                return Date.UTC(year, month, Math.min(original.getUTCDate(), lastDay));
+            }
+            document.querySelectorAll('#myTable time[data-date-kind]').forEach(time => {
+                const date = Date.parse(time.dateTime + 'T00:00:00Z');
+                if (!Number.isFinite(date)) return;
+                const days = Math.round((date - today) / 86400000);
+                const amount = Math.abs(days) + (Math.abs(days) === 1 ? ' day' : ' days');
+                const note = time.nextElementSibling;
+                const kind = time.dataset.dateKind;
+                if (kind === 'history') {
+                    note.textContent = days < 0 ? amount + ' ago' : days === 0 ? 'Today' : 'In ' + amount;
+                    if (days > 0) {
+                        // Future historical dates are unusual; flag for review.
+                        note.classList.add('date-soon');
+                    } else if (today >= addMonths(date, 12)) {
+                        note.classList.add('date-past');
+                    } else if (today >= addMonths(date, 11)) {
+                        note.classList.add('date-soon');
+                    } else {
+                        note.classList.add('date-good');
+                    }
+                } else if (days < 0) {
+                    note.textContent = kind === 'expiry' ? 'Expiry passed ' + amount + ' ago' : 'Target passed ' + amount + ' ago';
+                    // A passed date does not establish that work is outstanding.
+                    note.classList.add('date-past');
+                } else {
+                    note.textContent = days === 0 ? 'Due today' : 'Due in ' + amount;
+                    note.classList.add(days <= 30 ? 'date-soon' : 'date-good');
+                }
+            });
+
             document.querySelectorAll("tr[data-href]").forEach(row => {
                 row.addEventListener("click", () => {
                     window.location.href = row.dataset.href;
@@ -388,11 +364,10 @@
             const tbody = table.tBodies[0];
 
             function parseDateFromCell(cell) {
-                // The date is in the first line of the cell (Y-m-d format), or empty fallback
-                const firstLine = cell.textContent.trim().split('\n')[0].trim();
-                if (!firstLine || firstLine === '×') return null;
-                const parsed = Date.parse(firstLine);
-                return isNaN(parsed) ? null : parsed;
+                const time = cell.querySelector('time[datetime]');
+                if (!time) return null;
+                const parsed = Date.parse(time.dateTime);
+                return Number.isNaN(parsed) ? null : parsed;
             }
 
             function sortTableByColumn(colIndex, asc) {
