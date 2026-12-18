@@ -763,3 +763,21 @@ class AccessStatementForm(forms.ModelForm):
         super(AccessStatementForm, self).__init__(*args, **kwargs)
         self.helper = FormHelper()
         self.helper.form_show_labels = False
+
+from .models import Tasked_to
+
+class TempStaffForm(forms.ModelForm):
+    class Meta:
+        model = Tasked_to
+        fields = ['name', 'email']
+        labels = {'name': 'Full name', 'email': 'Email address'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['email'].required = True
+
+    def clean_email(self):
+        email = self.cleaned_data['email'].strip()
+        if Tasked_to.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError('A staff record with this email already exists.')
+        return email

@@ -8,12 +8,12 @@ import json
 import os
 # Django
 from django.db.models import Q, Count, Max, Min, OuterRef, Subquery
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required, permission_required
 from django.http import HttpResponse, JsonResponse
 from django.core.cache import cache
 from django.utils import timezone
-from django.views.decorators.http import require_POST, require_safe
+from django.views.decorators.http import require_POST, require_safe, require_http_methods
 from django.core.management import call_command
 # Date utilities
 from dateutil.relativedelta import relativedelta
@@ -1677,3 +1677,37 @@ def ga4_export_all_excel(request):
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     wb.save(response)
     return response
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@permission_required('lddt_app.add_tasked_to', raise_exception=True)
+@require_http_methods(['GET', 'POST'])
+def add_temp_staff(request):
+    form = TempStaffForm(request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        return redirect('manage_temp_staff')
+    return render(request, 'access_statement/temp_staff_form.html', {'form': form, 'heading': 'Add Staff / Student'})
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@require_http_methods(['GET', 'POST'])
+def edit_temp_staff(request, pk):
+    person = get_object_or_404(Tasked_to, pk=pk)
+    form = TempStaffForm(request.POST if request.method == 'POST' else None, instance=person)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        return redirect('manage_temp_staff')
+    return render(request, 'access_statement/temp_staff_form.html', {'form': form, 'heading': 'Edit Staff / Student'})
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@require_POST
+def set_temp_staff_status(request, pk):
+    person = get_object_or_404(Tasked_to, pk=pk)
+    status = request.POST.get('status')
+    if status not in ('active', 'inactive'):
+        return HttpResponse('Invalid status', status=400)
+    person.is_active = status == 'active'
+    person.save(update_fields=['is_active', 'updated_at'])
+    return redirect('manage_temp_staff')
