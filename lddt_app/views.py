@@ -7,6 +7,7 @@ import calendar
 import json
 import os
 # Django
+from django.db import transaction
 from django.db.models import Q, Count, Max, Min, OuterRef, Subquery
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required, permission_required
@@ -1710,4 +1711,20 @@ def set_temp_staff_status(request, pk):
         return HttpResponse('Invalid status', status=400)
     person.is_active = status == 'active'
     person.save(update_fields=['is_active', 'updated_at'])
+    return redirect('manage_temp_staff')
+
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@permission_required('lddt_app.delete_tasked_to', raise_exception=True)
+@require_POST
+def delete_temp_staff(request, pk):
+    with transaction.atomic():
+        person = get_object_or_404(Tasked_to.objects.select_for_update(), pk=pk)
+        if AccessStatement.objects.filter(wa_statement_tasked_to_last_id=person.pk).exists():
+            return HttpResponse(
+                'Cannot delete this person while websites are assigned. '
+                'Reassign or unassign those websites first.', status=409
+            )
+        person.delete()
     return redirect('manage_temp_staff')

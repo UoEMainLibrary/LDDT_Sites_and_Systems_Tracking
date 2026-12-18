@@ -69,6 +69,7 @@ path("ga4/last-12-months/active-users/", ga4_last_12_months_active_users, name="
    path('manage_temp_staff/add/', add_temp_staff, name='add_temp_staff'),
    path('manage_temp_staff/<int:pk>/edit/', edit_temp_staff, name='edit_temp_staff'),
    path('manage_temp_staff/<int:pk>/status/', set_temp_staff_status, name='set_temp_staff_status'),
+   path('manage_temp_staff/<int:pk>/delete/', delete_temp_staff, name='delete_temp_staff'),
    path('manage_temp_staff/', manage_temp_staff, name='manage_temp_staff'),
    path('access_statement_home/', access_statement_home, name='access_statement_home'),
    re_path('create_access_statement/', create_access_statement, name='create_access_statement'),
