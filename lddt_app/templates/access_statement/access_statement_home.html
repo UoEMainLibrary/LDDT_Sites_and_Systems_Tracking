@@ -269,7 +269,21 @@
                         aria-label="Details for {{ access_statement.site }}"
                     >
                         <th scope="row">{{ access_statement.site }}</th>
-                        <td class="assignment-value">{{ access_statement.wa_statement_tasked_to_last|default_if_none:"Unassigned" }}</td>
+                        <td class="assignment-value" data-filter-key="{{ access_statement.wa_statement_tasked_to_last_id|default_if_none:'unassigned' }}" data-filter-label="{{ access_statement.wa_statement_tasked_to_last.name|default:'Unassigned' }}{% if access_statement.wa_statement_tasked_to_last.email and access_statement.wa_statement_tasked_to_last.email != access_statement.wa_statement_tasked_to_last.name %} ({{ access_statement.wa_statement_tasked_to_last.email }}){% endif %}">
+                            {% if access_statement.wa_statement_tasked_to_last %}
+                                <strong>{{ access_statement.wa_statement_tasked_to_last.name }}</strong><br>
+                                {% if access_statement.wa_statement_tasked_to_last.email %}
+                                    <small>{{ access_statement.wa_statement_tasked_to_last.email }}</small><br>
+                                {% endif %}
+                                {% if access_statement.assigned_at %}
+                                    <small>Assigned for: {{ access_statement.assignment_duration_days }} day{{ access_statement.assignment_duration_days|pluralize }}</small>
+                                {% else %}
+                                    <small>Assignment date not recorded</small>
+                                {% endif %}
+                            {% else %}
+                                Unassigned
+                            {% endif %}
+                        </td>
 
                         <td class="text-center">
                             {% if access_statement.testing_date %}
@@ -415,12 +429,13 @@
             const dateFilters = Array.from(document.querySelectorAll('[data-date-col]'));
             const cellText = cell => cell.textContent.trim().replace(/\s+/g, ' ');
             const normalize = value => value.toLowerCase();
+            const filterKey = cell => cell.dataset.filterKey || normalize(cellText(cell));
             valueFilters.forEach(select => {
                 const col = Number(select.dataset.valueCol);
                 const values = new Map();
                 rows.forEach(row => {
-                    const label = cellText(row.cells[col]);
-                    if (label) values.set(normalize(label), label);
+                    const label = row.cells[col].dataset.filterLabel || cellText(row.cells[col]);
+                    if (label) values.set(filterKey(row.cells[col]), label);
                 });
                 Array.from(values.entries()).sort((a, b) => a[1].localeCompare(b[1])).forEach(([value, label]) => {
                     select.add(new Option(label, value));
@@ -438,7 +453,7 @@
                 let count = 0;
                 rows.forEach(row => {
                     const matches = normalize(cellText(row)).includes(query)
-                        && valueFilters.every(select => !select.value || normalize(cellText(row.cells[Number(select.dataset.valueCol)])) === select.value)
+                        && valueFilters.every(select => !select.value || filterKey(row.cells[Number(select.dataset.valueCol)]) === select.value)
                         && dateFilters.every(select => !select.value || dateCategory(row.cells[Number(select.dataset.dateCol)]) === select.value);
                     row.hidden = !matches;
                     if (matches) count++;

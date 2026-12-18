@@ -1168,7 +1168,7 @@ def manage_temp_staff(request):
 
 
 def access_statement_home(request):
-    access_statements = AccessStatement.objects.all()
+    access_statements = AccessStatement.objects.select_related("wa_statement_tasked_to_last").all()
     access_statements_all_count = AccessStatement.objects.all().count
     return render(request, 'access_statement/access_statement_home.html', {
         'access_statements': access_statements,

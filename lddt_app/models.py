@@ -1332,6 +1332,34 @@ class AccessStatement(models.Model):
     issues_target_date = models.DateField(blank=True, default=None, null=True)
     re_test_date = models.DateField(blank=True, default=None, null=True)
     notes = models.TextField('Notes', blank=True, null=True)
+    def save(self, *args, **kwargs):
+        # Track the current assignment, not the age of the staff record.
+        update_fields = kwargs.get("update_fields")
+        assignment_fields = {"wa_statement_tasked_to_last", "wa_statement_tasked_to_last_id"}
+        if update_fields is None or assignment_fields.intersection(update_fields):
+            from django.db import router
+            database = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+            previous = None
+            if self.pk is not None:
+                previous = type(self).objects.using(database).filter(pk=self.pk).values(
+                    "wa_statement_tasked_to_last_id", "assigned_at"
+                ).first()
+            if self.wa_statement_tasked_to_last_id is None:
+                self.assigned_at = None
+            elif previous is None or previous["wa_statement_tasked_to_last_id"] != self.wa_statement_tasked_to_last_id:
+                self.assigned_at = now()
+            else:
+                self.assigned_at = previous["assigned_at"]
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {"assigned_at"}
+        super().save(*args, **kwargs)
+
+    @property
+    def assignment_duration_days(self):
+        if not self.wa_statement_tasked_to_last_id or not self.assigned_at:
+            return None
+        return max(0, (now() - self.assigned_at).days)
+
     def __str__(self):
         return self.url
 
