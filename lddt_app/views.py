@@ -7,13 +7,14 @@ import calendar
 import json
 import os
 # Django
+from django.db import transaction
 from django.db.models import Q, Count, Max, Min, OuterRef, Subquery
-from django.shortcuts import render, redirect
-from django.contrib.auth.decorators import login_required
+from django.shortcuts import render, redirect, get_object_or_404
+from django.contrib.auth.decorators import login_required, permission_required
 from django.http import HttpResponse, JsonResponse
 from django.core.cache import cache
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_safe, require_http_methods
 from django.core.management import call_command
 # Date utilities
 from dateutil.relativedelta import relativedelta
@@ -1147,8 +1148,27 @@ def tech_docs_home(request):
 # ---------------------------------------------------------------------------------------------------------------------
 #######################################################################################################################
 
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@require_safe
+def manage_temp_staff(request):
+    staff = list(Tasked_to.objects.order_by('name', 'pk'))
+    statements = AccessStatement.objects.all()
+    counts = dict(statements.exclude(wa_statement_tasked_to_last_id=None)
+                  .values_list('wa_statement_tasked_to_last_id').annotate(total=Count('pk')))
+    for person in staff:
+        person.assigned_count = counts.get(person.pk, 0)
+    return render(request, 'access_statement/manage_temp_staff.html', {
+        'staff': staff,
+        'total_staff': len(staff),
+        'active_staff': sum(person.is_active for person in staff),
+        'assigned_websites': sum(counts.values()),
+        'unassigned_websites': statements.filter(wa_statement_tasked_to_last_id=None).count(),
+    })
+
+
 def access_statement_home(request):
-    access_statements = AccessStatement.objects.all()
+    access_statements = AccessStatement.objects.select_related("wa_statement_tasked_to_last").all()
     access_statements_all_count = AccessStatement.objects.all().count
     return render(request, 'access_statement/access_statement_home.html', {
         'access_statements': access_statements,
@@ -1658,3 +1678,53 @@ def ga4_export_all_excel(request):
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     wb.save(response)
     return response
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@permission_required('lddt_app.add_tasked_to', raise_exception=True)
+@require_http_methods(['GET', 'POST'])
+def add_temp_staff(request):
+    form = TempStaffForm(request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        return redirect('manage_temp_staff')
+    return render(request, 'access_statement/temp_staff_form.html', {'form': form, 'heading': 'Add Staff / Student'})
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@require_http_methods(['GET', 'POST'])
+def edit_temp_staff(request, pk):
+    person = get_object_or_404(Tasked_to, pk=pk)
+    form = TempStaffForm(request.POST if request.method == 'POST' else None, instance=person)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        return redirect('manage_temp_staff')
+    return render(request, 'access_statement/temp_staff_form.html', {'form': form, 'heading': 'Edit Staff / Student'})
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@require_POST
+def set_temp_staff_status(request, pk):
+    person = get_object_or_404(Tasked_to, pk=pk)
+    status = request.POST.get('status')
+    if status not in ('active', 'inactive'):
+        return HttpResponse('Invalid status', status=400)
+    person.is_active = status == 'active'
+    person.save(update_fields=['is_active', 'updated_at'])
+    return redirect('manage_temp_staff')
+
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@permission_required('lddt_app.delete_tasked_to', raise_exception=True)
+@require_POST
+def delete_temp_staff(request, pk):
+    with transaction.atomic():
+        person = get_object_or_404(Tasked_to.objects.select_for_update(), pk=pk)
+        if AccessStatement.objects.filter(wa_statement_tasked_to_last_id=person.pk).exists():
+            return HttpResponse(
+                'Cannot delete this person while websites are assigned. '
+                'Reassign or unassign those websites first.', status=409
+            )
+        person.delete()
+    return redirect('manage_temp_staff')
