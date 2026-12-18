@@ -1288,8 +1288,16 @@ class Statement_Status_r(models.Model):
 
 class Tasked_to(models.Model):
     name = models.CharField(max_length=150)
+    email = models.EmailField(max_length=254, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
     def __str__(self):
         return self.name
+
+    class Meta:
+        ordering = ["name"]
 
 
 
@@ -1299,7 +1307,13 @@ class AccessStatement(models.Model):
     word21 = models.CharField('WORD21', blank=True, null=True, max_length=150)
     jira_nr = models.CharField('Jira No', blank=True, null=True, max_length=100)
     wa_statement_tasked_to = models.CharField('WA Statement tasked to', blank=True, null=True, max_length=100)
-    wa_statement_tasked_to_last = models.ForeignKey(Tasked_to, on_delete=models.CASCADE, blank=True, null=True, max_length=100)
+    wa_statement_tasked_to_last = models.ForeignKey(
+        Tasked_to,
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True
+    )
+    assigned_at = models.DateTimeField(null=True, blank=True)
     site = models.CharField('Site', blank=True, null=True, max_length=150)
     owning_team = models.CharField('Owning Team', blank=True, null=True, max_length=150)
     content_service_manager = models.CharField('Content Service Manager', blank=True, null=True, max_length=150)
