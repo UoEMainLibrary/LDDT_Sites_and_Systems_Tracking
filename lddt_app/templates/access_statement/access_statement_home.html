@@ -163,6 +163,11 @@
                                 <i class="fa fa-fw fa-home"></i> Home
                             </a>
                         </li>
+                        {% if perms.lddt_app.change_tasked_to %}
+                        <li class="nav-item">
+                            <a class="nav-link text-white" href="{% url 'manage_temp_staff' %}"><i class="fa fa-users" aria-hidden="true"></i> Manage Temporary Staff</a>
+                        </li>
+                        {% endif %}
                         <li class="nav-item">
                             <a class="nav-link text-white" href="{% url 'create_access_statement' %}">+ ADD NEW</a>
                         </li>

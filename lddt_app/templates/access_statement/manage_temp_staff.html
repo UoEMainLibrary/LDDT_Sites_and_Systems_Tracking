@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Temporary Staff &amp; Students</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5f7;color:#29252a;font:15px 'Segoe UI',Arial,sans-serif}header{background:#690051;color:white;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}h1{font-size:23px;margin:0}header a{color:white;border:1px solid white;border-radius:7px;padding:9px 14px;text-decoration:none}main{max-width:1300px;margin:24px auto;padding:0 20px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.card,.panel{background:white;border:1px solid #e4dce5;border-radius:12px;padding:18px;box-shadow:0 3px 12px #4114370a}.card{border-top:3px solid #690051}.card strong{display:block;font-size:30px;color:#690051;margin-top:8px}.panel{margin-top:20px}.filters{display:flex;gap:16px;flex-wrap:wrap;margin:16px 0}label{display:block;font-weight:600;color:#4e1742;margin-bottom:6px}input,select{padding:10px;border:1px solid #d8d0db;border-radius:7px;font:inherit;max-width:100%}input:focus,select:focus,a:focus{outline:2px solid #690051;outline-offset:3px}table{width:100%;border-collapse:separate;border-spacing:0 6px;text-align:left}th,td{padding:12px;overflow-wrap:anywhere}thead th{background:#690051;color:white}tbody td,tbody th{background:#faf8fa;border-bottom:1px solid #e4dce5}.badge{display:inline-block;padding:5px 10px;border-radius:20px;font-weight:600}.active{background:#d9f2e4;color:#145b35}.inactive{background:#ece9ee;color:#514b55}.scroll{overflow:auto}h2{color:#690051;margin:0;font-size:19px}.muted{color:#68616b}tr[hidden]{display:none}
+</style>
+</head><body>
+<header><h1>Temporary Staff &amp; Students</h1><a href="{% url 'access_statement_home' %}">Back to Accessibility Testing</a></header>
+<main>
+<p class="muted">Manage accessibility testing workload. These records do not provide application access.</p>
+<section class="cards" aria-label="Workload summary">
+<div class="card">Total staff &amp; students<strong>{{ total_staff }}</strong></div>
+<div class="card">Active staff &amp; students<strong>{{ active_staff }}</strong></div>
+<div class="card">Assigned websites<strong>{{ assigned_websites }}</strong></div>
+<div class="card">Unassigned websites<strong>{{ unassigned_websites }}</strong></div>
+</section>
+<section class="panel"><h2>Staff &amp; student records</h2>
+<div class="filters"><div><label for="search">Search name or email</label><input id="search" type="search"></div><div><label for="status">Status</label><select id="status"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div></div>
+<p id="count" role="status" class="muted"></p>
+<div class="scroll"><table><thead><tr><th scope="col">Full name</th><th scope="col">Email address</th><th scope="col">Assigned websites</th><th scope="col">Status</th></tr></thead><tbody>
+{% for person in staff %}<tr data-person data-status="{% if person.is_active %}active{% else %}inactive{% endif %}"><th scope="row">{{ person.name }}</th><td>{{ person.email|default:"Not recorded" }}</td><td>{{ person.assigned_count }}</td><td>{% if person.is_active %}<span class="badge active">Active</span>{% else %}<span class="badge inactive">Inactive</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><p id="empty" hidden>No matching records.</p></section></main>
+<script>
+const rows=Array.from(document.querySelectorAll('[data-person]'));const search=document.getElementById('search');const status=document.getElementById('status');function filter(){let n=0;for(const row of rows){row.hidden=!(row.textContent.toLowerCase().includes(search.value.trim().toLowerCase())&&(!status.value||row.dataset.status===status.value));if(!row.hidden)n++;}document.getElementById('count').textContent=`Showing ${n} of ${rows.length} records`;document.getElementById('empty').hidden=n!==0;}search.addEventListener('input',filter);status.addEventListener('change',filter);filter();
+</script></body></html>

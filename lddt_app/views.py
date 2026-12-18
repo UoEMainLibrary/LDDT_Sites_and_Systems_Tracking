@@ -9,11 +9,11 @@ import os
 # Django
 from django.db.models import Q, Count, Max, Min, OuterRef, Subquery
 from django.shortcuts import render, redirect
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_required, permission_required
 from django.http import HttpResponse, JsonResponse
 from django.core.cache import cache
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_safe
 from django.core.management import call_command
 # Date utilities
 from dateutil.relativedelta import relativedelta
@@ -1146,6 +1146,25 @@ def tech_docs_home(request):
 #                                                    ACCESSIBILITY STATEMENT
 # ---------------------------------------------------------------------------------------------------------------------
 #######################################################################################################################
+
+@login_required
+@permission_required('lddt_app.change_tasked_to', raise_exception=True)
+@require_safe
+def manage_temp_staff(request):
+    staff = list(Tasked_to.objects.order_by('name', 'pk'))
+    statements = AccessStatement.objects.all()
+    counts = dict(statements.exclude(wa_statement_tasked_to_last_id=None)
+                  .values_list('wa_statement_tasked_to_last_id').annotate(total=Count('pk')))
+    for person in staff:
+        person.assigned_count = counts.get(person.pk, 0)
+    return render(request, 'access_statement/manage_temp_staff.html', {
+        'staff': staff,
+        'total_staff': len(staff),
+        'active_staff': sum(person.is_active for person in staff),
+        'assigned_websites': sum(counts.values()),
+        'unassigned_websites': statements.filter(wa_statement_tasked_to_last_id=None).count(),
+    })
+
 
 def access_statement_home(request):
     access_statements = AccessStatement.objects.all()
