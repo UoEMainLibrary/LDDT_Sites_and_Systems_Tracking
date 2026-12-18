@@ -23,7 +23,7 @@
     .navbar .nav-link:hover, .navbar .nav-link:focus { background: #fff; color: #690051 !important; }
     main.container { max-width: 100%; padding: 0 16px; }
     .search-panel { background: white; border: 1px solid #ddd; border-radius: 10px; padding: 12px; }
-    .table-responsive { background: white; border: 1px solid #ddd; border-radius: 10px; max-height: calc(100vh - 205px); overflow: auto; }
+    .table-responsive { background: white; border: 1px solid #ddd; border-radius: 10px; max-height: 65vh; overflow: auto; }
     #myTable { width: 100%; table-layout: fixed; margin: 0; font-size: .85rem; color: #29252a; border-collapse: separate; border-spacing: 0; }
     #myTable thead th { position: sticky; top: 0; z-index: 2; background: #690051; color: white; vertical-align: middle; padding: 9px 7px; font-size: .82rem; overflow-wrap: anywhere; border-color: #8c4279; }
     #myTable th:nth-child(1) { width: 25%; }
@@ -82,6 +82,46 @@
     #myTable .date-good { color: #145b35; font-weight: 600; }
     #myTable .date-past { color: #922333; font-weight: 600; }
     #myTable .date-soon { color: #755000; font-weight: 600; }
+    .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 16px; }
+    .filter-grid label { display: block; font-size: .8rem; font-weight: 600; margin-bottom: 4px; color: #4e1742; }
+    .filter-grid .form-control { font-size: .82rem; }
+    .filter-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .clear-filters { color: #690051; border: 1px solid #690051; background: white; }
+    .clear-filters:hover, .clear-filters:focus { background: #690051; color: white; }
+    .filter-count { font-size: .85rem; font-weight: 600; }
+    #myTable tr[hidden] { display: none !important; }
+
+    /* Filter card and compact colour guide */
+    section.search-panel { padding: 18px 20px; border: 1px solid #e4dce5; border-top: 3px solid #690051; border-radius: 14px; box-shadow: 0 3px 12px rgba(65,20,55,.06); }
+    .filter-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
+    .filter-heading h2 { font-size:1.05rem; color:#690051; font-weight:700; margin:0 0 3px; }
+    .filter-heading p { font-size:.78rem; color:#68616b; margin:0; }
+    .filter-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px 16px; }
+    .date-filter-grid { grid-template-columns:repeat(5,minmax(0,1fr)); }
+    .filter-subheading { font-size:.75rem; font-weight:700; color:#690051; margin:16px 0 9px; border-top:1px solid #eee8ef; padding-top:12px; }
+    .filter-grid .form-control { border:1px solid #d8d0db; border-radius:8px; background:#faf9fb; height:39px; min-width:0; color:#29252a; }
+    .filter-grid .form-control:focus { background:white; border-color:#690051; box-shadow:0 0 0 3px rgba(105,0,81,.12); }
+    .filter-grid label { margin-bottom:6px; }
+    .clear-filters { border-radius:8px; padding:7px 12px; font-weight:600; }
+    .filter-footer { border-top:1px solid #eee8ef; padding-top:12px; }
+    .filter-count { background:#f4e9f1; color:#690051; padding:6px 12px; border-radius:20px; }
+    .colour-guide { margin-top:12px; background:#f8f7f9; border-radius:9px; padding:10px 12px; font-size:.75rem; color:#514b55; }
+    .colour-guide h3 { font-size:.78rem; font-weight:700; margin:0 0 7px; color:#4e1742; }
+    .legend-items { display:flex; flex-wrap:wrap; gap:6px 18px; }
+    .legend-items span { display:inline-block; }
+    .legend-good { color:#145b35; } .legend-soon { color:#755000; } .legend-past { color:#922333; } .legend-neutral { color:#514b55; } .legend-blue { color:#174b85; }
+    .colour-guide p { margin:7px 0 0; }
+    @media(max-width:1100px) { .filter-grid,.date-filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media(max-width:540px) { .filter-grid,.date-filter-grid { grid-template-columns:1fr; } section.search-panel { padding:14px; } }
+    /* Compact filter toolbar remains available while browsing records. */
+    #filterPanel [hidden] { display: none !important; }
+    #filterPanel.is-collapsed { padding: 9px 14px; }
+    #filterPanel .filter-heading { margin-bottom: 0; }
+    #filterPanel:not(.is-collapsed) .filter-heading { margin-bottom: 16px; }
+    .filter-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    #filterPanel .filter-count { white-space:normal; }
+    #filterPanel.is-collapsed .filter-heading p { display:none; }
+    #myTable { scroll-margin-top: 0; }
     </style>
 
     <script>
@@ -134,44 +174,59 @@
 
     <main class="container my-3">
 
-        <div class="mb-3 search-panel">
-            <input
-                type="text"
-                id="globalSearchInput"
-                onkeyup="filterWholeTable()"
-                placeholder="Search entire table..."
-                aria-label="Search entire table"
-                class="form-control"
-                style="max-width: 300px;"
-            />
-        </div>
+        <section id="filterPanel" class="mb-3 search-panel" aria-label="Service filters">
+            <div class="filter-heading">
+                <div><h2><i class="fa fa-filter" aria-hidden="true"></i> Search &amp; filters</h2><p>Combine filters to find services that need attention.</p></div>
+                <div class="filter-actions">
+                    <span id="filterCount" class="filter-count" role="status" aria-live="polite"></span>
+                    <button type="button" id="clearFilters" class="btn btn-sm clear-filters"><i class="fa fa-refresh" aria-hidden="true"></i> Clear all filters</button>
+                    <button type="button" id="toggleFilters" class="btn btn-sm clear-filters" aria-expanded="true" aria-controls="filterBody">Hide filters</button>
+                </div>
+            </div>
+            <div id="filterBody">
+            <div class="filter-grid">
+                <div><label for="globalSearchInput">Search services</label><input type="search" id="globalSearchInput" class="form-control" placeholder="Search entire table..."></div>
+                <div><label for="assignedFilter">Assigned to</label><select id="assignedFilter" class="form-control" data-value-col="1"><option value="">All</option></select></div>
+                <div><label for="testingFilter">Testing Status</label><select id="testingFilter" class="form-control" data-value-col="3"><option value="">All</option></select></div>
+                <div><label for="statementFilter">Statement Status</label><select id="statementFilter" class="form-control" data-value-col="4"><option value="">All</option></select></div>
+            </div>
+            <h3 class="filter-subheading">Date and review filters</h3>
+            <div class="filter-grid date-filter-grid">
+                <div><label for="lastTestingFilter">Last Testing</label><select id="lastTestingFilter" class="form-control" data-date-col="2"><option value="">All dates</option><option value="good">Up to date (green)</option><option value="soon">Review approaching / future date (amber)</option><option value="past">Review required (red)</option><option value="missing">Not recorded</option></select></div>
+                <div><label for="expiryFilter">Expiry Date</label><select id="expiryFilter" class="form-control" data-date-col="5"><option value="">All dates</option><option value="good">More than 30 days (green)</option><option value="soon">Due within 30 days (amber)</option><option value="past">Deadline passed (red)</option><option value="missing">Not recorded</option></select></div>
+                <div><label for="statementDateFilter">Statement Date</label><select id="statementDateFilter" class="form-control" data-date-col="6"><option value="">All dates</option><option value="good">Up to date (green)</option><option value="soon">Review approaching / future date (amber)</option><option value="past">Review required (red)</option><option value="missing">Not recorded</option></select></div>
+                <div><label for="issuesFilter">Issues Target Date</label><select id="issuesFilter" class="form-control" data-date-col="7"><option value="">All dates</option><option value="good">More than 30 days (green)</option><option value="soon">Due within 30 days (amber)</option><option value="past">Deadline passed (red)</option><option value="missing">Not recorded</option></select></div>
+                <div><label for="retestFilter">Re-Test Date</label><select id="retestFilter" class="form-control" data-date-col="8"><option value="">All dates</option><option value="good">More than 30 days (green)</option><option value="soon">Due within 30 days (amber)</option><option value="past">Deadline passed (red)</option><option value="missing">Not recorded</option></select></div>
+            </div>
+
+            <aside class="colour-guide" aria-label="Colour code guide">
+                <h3>Date colour guide</h3>
+                <div class="legend-items">
+                    <span><strong class="legend-good">● Green:</strong> under 11 months old / more than 30 days remaining</span>
+                    <span><strong class="legend-soon">● Amber:</strong> 11 to under 12 months old, future historical date / due within 30 days</span>
+                    <span><strong class="legend-past">● Red:</strong> 12 months or older / deadline passed</span>
+                    <span><strong class="legend-neutral">● Grey:</strong> not recorded</span>
+                </div>
+                <p><strong>Status badges:</strong> <strong class="legend-good">Green</strong> published or report finalized; <strong class="legend-blue">Blue</strong> finalized or in progress; <strong class="legend-soon">Amber</strong> awaiting action; <strong class="legend-past">Red</strong> not started; <strong class="legend-neutral">Grey</strong> missing or other status.</p>
+                <p>Historical dates: Last Testing and Statement Date. Deadline colours indicate timing, not accessibility compliance.</p>
+            </aside>
+            </div>
+        </section>
+        <p id="noResults" class="search-panel" hidden>No services match the selected filters.</p>
+
 
         <div class="table-responsive" role="region" aria-label="Accessibility Statements Table">
             <table class="table table-bordered table-hover" id="myTable" aria-describedby="tableDescription">
                 <caption id="tableDescription" class="sr-only">
-                    Table of accessibility statements with filtering options by each column.
+                    Table of accessibility statements. Use the filter panel above to narrow results.
                 </caption>
                 <thead>
                     <tr>
                         <th scope="col">
                             Site
-                            <input
-                                type="text"
-                                id="myInput1"
-                                onkeyup="filterSite()"
-                                aria-label="Filter by Site name"
-                                placeholder="Type site name"
-                            />
                         </th>
                         <th scope="col">
                             Assigned to
-                            <input
-                                type="text"
-                                id="myInput2"
-                                onkeyup="filterAssignTo()"
-                                aria-label="Filter by Assigned to"
-                                placeholder="Type person name"
-                            />
                         </th>
                         <th scope="col" class="text-center sortable" data-col="2">
                             Last Testing <br>
@@ -179,23 +234,9 @@
                         </th>
                         <th scope="col" class="text-center">
                             Testing Status
-                            <input
-                                type="text"
-                                id="myInput3"
-                                onkeyup="filterTestingStatus()"
-                                aria-label="Filter by Testing Status"
-                                placeholder="Type status"
-                            />
                         </th>
                         <th scope="col" class="text-center">
                             Statement Status
-                            <input
-                                type="text"
-                                id="myInput4"
-                                onkeyup="filterStatementStatus()"
-                                aria-label="Filter by Statement Status"
-                                placeholder="Type status"
-                            />
                         </th>
                         <th scope="col" class="text-center sortable" data-col="5">
                             Expiry Date<br>
@@ -362,6 +403,108 @@
             // Sorting logic for date columns
             const table = document.getElementById('myTable');
             const tbody = table.tBodies[0];
+            // All filters are combined; date categories use the existing colour rules.
+            const rows = Array.from(tbody.rows);
+            const search = document.getElementById('globalSearchInput');
+            const valueFilters = Array.from(document.querySelectorAll('[data-value-col]'));
+            const dateFilters = Array.from(document.querySelectorAll('[data-date-col]'));
+            const cellText = cell => cell.textContent.trim().replace(/\s+/g, ' ');
+            const normalize = value => value.toLowerCase();
+            valueFilters.forEach(select => {
+                const col = Number(select.dataset.valueCol);
+                const values = new Map();
+                rows.forEach(row => {
+                    const label = cellText(row.cells[col]);
+                    if (label) values.set(normalize(label), label);
+                });
+                Array.from(values.entries()).sort((a, b) => a[1].localeCompare(b[1])).forEach(([value, label]) => {
+                    select.add(new Option(label, value));
+                });
+            });
+            function dateCategory(cell) {
+                if (!cell.querySelector('time')) return 'missing';
+                for (const category of ['good', 'soon', 'past']) {
+                    if (cell.querySelector('.date-' + category)) return category;
+                }
+                return 'unknown';
+            }
+            function applyFilters() {
+                const query = normalize(search.value.trim());
+                let count = 0;
+                rows.forEach(row => {
+                    const matches = normalize(cellText(row)).includes(query)
+                        && valueFilters.every(select => !select.value || normalize(cellText(row.cells[Number(select.dataset.valueCol)])) === select.value)
+                        && dateFilters.every(select => !select.value || dateCategory(row.cells[Number(select.dataset.dateCol)]) === select.value);
+                    row.hidden = !matches;
+                    if (matches) count++;
+                });
+                document.getElementById('filterCount').textContent = `Showing ${count} of ${rows.length} services`;
+                document.getElementById('noResults').hidden = count !== 0;
+            }
+            search.addEventListener('input', applyFilters);
+            [...valueFilters, ...dateFilters].forEach(select => select.addEventListener('change', applyFilters));
+            document.getElementById('clearFilters').addEventListener('click', () => {
+                search.value = '';
+                [...valueFilters, ...dateFilters].forEach(select => select.value = '');
+                applyFilters();
+            });
+            applyFilters();
+
+            // Collapse on downward table scrolling; keep filter values and toolbar.
+            const panel = document.getElementById('filterPanel');
+            const filterBody = document.getElementById('filterBody');
+            const toggle = document.getElementById('toggleFilters');
+            const scroller = table.closest('.table-responsive');
+            scroller.tabIndex = 0;
+            let previousTop = scroller.scrollTop;
+            let previousPageTop = window.scrollY;
+            function fitTable() {
+                const available = window.innerHeight - scroller.getBoundingClientRect().top - 16;
+                scroller.style.maxHeight = Math.max(180, available) + 'px';
+            }
+            function setCollapsed(collapsed) {
+                if (filterBody.hidden === collapsed) return;
+                // Never leave keyboard focus inside a hidden panel.
+                if (collapsed && filterBody.contains(document.activeElement)) {
+                    toggle.focus({ preventScroll: true });
+                }
+                filterBody.hidden = collapsed;
+                panel.classList.toggle('is-collapsed', collapsed);
+                toggle.setAttribute('aria-expanded', String(!collapsed));
+                toggle.textContent = collapsed ? 'Show filters' : 'Hide filters';
+                fitTable();
+                previousTop = scroller.scrollTop;
+            }
+            toggle.addEventListener('click', () => setCollapsed(!filterBody.hidden));
+            // A downward wheel/trackpad gesture over the table is explicit browsing intent,
+            // even if a filter still has focus or the table has too few rows to scroll.
+            scroller.addEventListener('wheel', event => {
+                if (!event.ctrlKey && event.deltaY > 0 && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) {
+                    setCollapsed(true);
+                }
+            }, { passive: true });
+            scroller.addEventListener('scroll', () => {
+                const top = scroller.scrollTop;
+                const movedDown = top > previousTop;
+                previousTop = top;
+                if (movedDown) setCollapsed(true);
+            }, { passive: true });
+            // Also handle page scrolling on smaller screens.
+            window.addEventListener('scroll', () => {
+                const top = window.scrollY;
+                const movedDown = top > previousPageTop;
+                previousPageTop = top;
+                if (movedDown && scroller.getBoundingClientRect().top < window.innerHeight && !filterBody.contains(document.activeElement)) {
+                    setCollapsed(true);
+                }
+            }, { passive: true });
+            window.addEventListener('resize', fitTable);
+            if (typeof ResizeObserver !== 'undefined') {
+                const observer = new ResizeObserver(fitTable);
+                observer.observe(panel);
+                observer.observe(document.getElementById('noResults'));
+            }
+            fitTable();
 
             function parseDateFromCell(cell) {
                 const time = cell.querySelector('time[datetime]');
@@ -410,56 +553,6 @@
             });
         });
 
-        // Escape regex special characters for filtering
-        const escapeRegex = (text) => {
-            return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        }
-
-        // Generic filter function
-        const filterTable = (inputId, filterIndices) => {
-            const filter = document.querySelector(inputId).value.trim();
-            const rows = document.querySelectorAll('#myTable tbody tr');
-
-            if (!filter) {
-                rows.forEach(row => row.style.display = '');
-                return;
-            }
-
-            const regex = new RegExp(escapeRegex(filter), 'i');
-
-            rows.forEach(row => {
-                const cells = [...row.children];
-                const found = filterIndices.some(idx => regex.test(cells[idx].textContent));
-                row.style.display = found ? '' : 'none';
-            });
-        }
-
-        // Specific filter wrappers
-        const filterSite = () => filterTable('#myInput1', [0]);
-        const filterAssignTo = () => filterTable('#myInput2', [1]);
-        const filterLastTestingDate = () => filterTable('#myInput5', [2]);
-        const filterTestingStatus = () => filterTable('#myInput3', [3]);
-        const filterStatementStatus = () => filterTable('#myInput4', [4]);
-        const filterExpiryDate = () => filterTable('#myInput6', [5]);
-        const filterStatementDate = () => filterTable('#myInput7', [6]);
-        const filterIssuesTargetDate = () => filterTable('#myInput8', [7]);
-        const filterRetestDate = () => filterTable('#myInput9', [8]);
-
-        // Global search
-        function filterWholeTable() {
-            const filter = document.getElementById('globalSearchInput').value.trim().toLowerCase();
-            const rows = document.querySelectorAll('#myTable tbody tr');
-
-            if (!filter) {
-                rows.forEach(row => row.style.display = '');
-                return;
-            }
-
-            rows.forEach(row => {
-                const text = row.textContent.toLowerCase();
-                row.style.display = text.includes(filter) ? '' : 'none';
-            });
-        }
     </script>
 
     <!-- Bootstrap JS dependencies -->
